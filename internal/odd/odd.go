@@ -11,7 +11,8 @@
 //
 // Checkboxes outside task sections (acceptance criteria, notes) are ignored.
 // Commit SHAs are hex strings of 7 to 40 characters in backticks, taken from
-// a task's own lines and from "Progress" entries that mention the task ID.
+// a task's own lines and from "Progress" entries that mention exactly one
+// task ID; an entry naming several tasks attributes its SHAs to none of them.
 package odd
 
 import (
@@ -232,16 +233,30 @@ func (p *parser) progressLine(line string) {
 	}
 }
 
+// attachProgress gives each Progress entry's SHAs to the task it is about.
+// An entry that mentions more than one task ID is about several tasks at once,
+// so its SHAs cannot be attributed to any single one of them and are dropped.
 func (p *parser) attachProgress() {
-	for _, t := range p.tasks {
-		if t.ID == "" {
+	res := make([]*regexp.Regexp, len(p.tasks))
+	for i, t := range p.tasks {
+		if t.ID != "" {
+			res[i] = regexp.MustCompile(`(?:^|[^A-Za-z0-9.\-])` + regexp.QuoteMeta(t.ID) + `(?:$|[^A-Za-z0-9.\-]|[.\-](?:$|[^A-Za-z0-9]))`)
+		}
+	}
+	for _, entry := range p.progress {
+		if entry == "" {
 			continue
 		}
-		re := regexp.MustCompile(`(?:^|[^A-Za-z0-9.\-])` + regexp.QuoteMeta(t.ID) + `(?:$|[^A-Za-z0-9.\-]|[.\-](?:$|[^A-Za-z0-9]))`)
-		for _, entry := range p.progress {
-			if entry != "" && re.MatchString(entry) {
-				addCommits(&t.Task, entry)
+		var mentioned *draft
+		count := 0
+		for i, re := range res {
+			if re != nil && re.MatchString(entry) {
+				mentioned = p.tasks[i]
+				count++
 			}
+		}
+		if count == 1 {
+			addCommits(&mentioned.Task, entry)
 		}
 	}
 }

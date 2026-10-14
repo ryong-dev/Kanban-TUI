@@ -187,3 +187,29 @@ func TestParseFeatureIDFallsBackToStem(t *testing.T) {
 		t.Errorf("ID = %q, want some-feature", feat.ID)
 	}
 }
+
+func TestProgressEntriesAttachSHAsOnlyToASingleTask(t *testing.T) {
+	doc := "# F\n\n## Tasks\n\n" +
+		"- [x] T1 first (commit `aaaaaaa`)\n" +
+		"- [x] T2 second\n" +
+		"- [ ] T3 third\n" +
+		"  - Evidence: `ccccccc`\n\n" +
+		"## Progress\n\n" +
+		"- T1 and T2 landed together in `bbbbbbb`.\n" +
+		"- T2 follow-up in `ddddddd`.\n" +
+		"- Shared fix across T1, T3 in `eeeeeee`.\n"
+	feat, err := Parse(strings.NewReader(doc), "odd/tasks/f.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{
+		"T1": {"aaaaaaa"},
+		"T2": {"ddddddd"},
+		"T3": {"ccccccc"},
+	}
+	for _, task := range feat.Tasks {
+		if !reflect.DeepEqual(task.Commits, want[task.ID]) {
+			t.Errorf("%s commits = %v, want %v", task.ID, task.Commits, want[task.ID])
+		}
+	}
+}
