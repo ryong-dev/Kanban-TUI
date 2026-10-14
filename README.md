@@ -120,7 +120,8 @@ kb rm <id...>               delete a task or note permanently
 kb demote <id...>           reclassify a task as a note
 kb move <id> <status>       move task between columns (backlog, in_progress, testing, done, someday)
 kb someday                  list tasks parked off the board
-kb someday sweep            park open tasks idle for 30d (--older-than, --dry-run; ODD tasks never move)
+kb someday sweep            park open tasks idle for 30d (--older-than, --dry-run; ODD tasks never move;
+                            needs a project or --all)
 kb event --type=... ...     generic event (used by hooks)
 kb count                    print open count (--json adds active features, for bars)
 kb scope <name>             timeline for a scope

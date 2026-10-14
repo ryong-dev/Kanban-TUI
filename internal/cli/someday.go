@@ -67,7 +67,10 @@ func newSomedaySweepCmd() *cobra.Command {
 		Short: "Park open tasks untouched for longer than a threshold",
 		Long: `Move every open task whose last activity is older than --older-than into
 someday. Tasks synced from ODD feature docs are never swept: their doc decides
-their state. Use --dry-run to see what would move.`,
+their state. Use --dry-run to see what would move.
+
+Outside a project (no --project, KB_PROJECT, registered path or git root)
+sweep refuses to run unless --all asks for every project.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			age, err := ParseAge(olderThan)
@@ -81,7 +84,11 @@ their state. Use --dry-run to see what would move.`,
 			defer closeDB()
 			p := ""
 			if !all {
-				p = DetectProjectDB(d, project)
+				// An empty project means every project to SweepSomeday, so a
+				// sweep run outside any project must not fall through to it.
+				if p = DetectProjectDB(d, project); p == "" {
+					return fmt.Errorf("no project detected here: pass --project <name>, or --all to sweep every project")
+				}
 			}
 			cutoff := time.Now().Add(-age).Unix()
 			tasks, err := event.SweepSomeday(d, p, cutoff, dryRun, "manual")

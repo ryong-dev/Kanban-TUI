@@ -109,3 +109,34 @@ func TestParseAge(t *testing.T) {
 		})
 	}
 }
+
+func TestSomedaySweep_requires_a_project_or_all(t *testing.T) {
+	d := db.OpenTest(t)
+	stale, err := event.Add(d, event.Insert{Type: event.TaskNew, Project: "p", Title: "forgotten idea", Source: "manual"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-45 * 24 * time.Hour).Unix()
+	if _, err := d.Exec(`UPDATE events SET ts = ? WHERE id = ? OR ref_id = ?`, old, stale, stale); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("KB_PROJECT", "")
+	t.Chdir(t.TempDir()) // no registered project, no git root
+
+	var out strings.Builder
+	root := cli.NewTestRootWithOutput(d, &out, &out)
+	err = runKB(t, root, "someday", "sweep")
+	if err == nil {
+		t.Fatalf("sweep outside a project succeeded:\n%s", out.String())
+	}
+	if !strings.Contains(err.Error(), "--all") || !strings.Contains(err.Error(), "--project") {
+		t.Errorf("error %q should hint at --project and --all", err)
+	}
+	someday, err := event.ListSomeday(d, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(someday) != 0 {
+		t.Errorf("a refused sweep parked %d task(s)", len(someday))
+	}
+}
