@@ -45,7 +45,7 @@ with ` + "`kb move <id> backlog`" + `. Park stale tasks in bulk with kb someday 
 				outln(cmd, "no someday tasks")
 				return nil
 			}
-			printSomeday(cmd, tasks, all)
+			printSomeday(cmd, tasks, all, true)
 			return nil
 		},
 	}
@@ -88,7 +88,7 @@ their state. Use --dry-run to see what would move.`,
 			if err != nil {
 				return err
 			}
-			printSomeday(cmd, tasks, all)
+			printSomeday(cmd, tasks, all, false)
 			if dryRun {
 				outf(cmd, "dry run: would park %d task(s) untouched for %s%s\n", len(tasks), olderThan, projectSuffix(p))
 				return nil
@@ -104,7 +104,9 @@ their state. Use --dry-run to see what would move.`,
 	return cmd
 }
 
-func printSomeday(cmd *cobra.Command, tasks []event.OpenTask, all bool) {
+// printSomeday lists tasks one per line. Parked tasks show how long ago they
+// were parked; sweep candidates show how long they have been idle.
+func printSomeday(cmd *cobra.Command, tasks []event.OpenTask, all, parked bool) {
 	now := time.Now().Unix()
 	for _, t := range tasks {
 		scope := ""
@@ -116,6 +118,9 @@ func printSomeday(cmd *cobra.Command, tasks []event.OpenTask, all bool) {
 			proj = " (" + t.Project + ")"
 		}
 		idle := fmt.Sprintf(" %dd idle", (now-t.LastTS)/(24*60*60))
+		if parked {
+			idle = fmt.Sprintf(" parked %dd ago", (now-t.StatusSince)/(24*60*60))
+		}
 		outf(cmd, "#%-4d  %s%s%s%s  %s\n", t.ID, time.Unix(t.TS, 0).Format("Jan 02 15:04"), proj, scope, idle, t.Title)
 	}
 }
