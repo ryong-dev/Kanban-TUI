@@ -206,12 +206,21 @@ func ListOpen(d *sql.DB, project string, limit int) ([]OpenTask, error) {
 // all-time done column is a log, not a decision surface — 437 rows in a panel
 // that fits 15 helps nobody. DoneTotal still carries the all-time count.
 func ListByStatus(d *sql.DB, project string, doneLimit int, doneWindow time.Duration) (*BoardResult, error) {
+	return ListByStatusFiltered(d, project, BoardFilter{}, doneLimit, doneWindow)
+}
+
+// ListByStatusFiltered is ListByStatus over one slice of the board: a single
+// feature, or everything that did not come from an ODD doc.
+func ListByStatusFiltered(d *sql.DB, project string, f BoardFilter, doneLimit int, doneWindow time.Duration) (*BoardResult, error) {
 	q := taskSelect + ` WHERE t.status != 'done' `
 	args := []any{}
 	if project != "" {
 		q += " AND t.project = ? "
 		args = append(args, project)
 	}
+	fq, fargs := f.clause()
+	q += fq
+	args = append(args, fargs...)
 	q += " ORDER BY last_ts DESC "
 	rows, err := d.Query(q, args...)
 	if err != nil {
@@ -248,7 +257,7 @@ func ListByStatus(d *sql.DB, project string, doneLimit int, doneWindow time.Dura
 		}
 	}
 
-	doneRows, err := listDone(d, project, doneLimit, doneWindow)
+	doneRows, err := listDone(d, project, f, doneLimit, doneWindow)
 	if err != nil {
 		return nil, err
 	}
@@ -283,7 +292,7 @@ type doneQueryResult struct {
 
 // listDone fetches done tasks finished within window, ordered by most-recent
 // activity and capped at limit. A zero window means all time.
-func listDone(d *sql.DB, proj string, limit int, window time.Duration) (doneQueryResult, error) {
+func listDone(d *sql.DB, proj string, f BoardFilter, limit int, window time.Duration) (doneQueryResult, error) {
 	cutoff := int64(0)
 	if window > 0 {
 		cutoff = time.Now().Add(-window).Unix()
@@ -298,6 +307,9 @@ func listDone(d *sql.DB, proj string, limit int, window time.Duration) (doneQuer
 			q += " AND t.project = ? "
 			args = append(args, proj)
 		}
+		fq, fargs := f.clause()
+		q += fq
+		args = append(args, fargs...)
 		if withCutoff && cutoff > 0 {
 			q += " AND COALESCE(" + lastTS + ", t.created_ts) >= ? "
 			args = append(args, cutoff)
@@ -321,6 +333,9 @@ func listDone(d *sql.DB, proj string, limit int, window time.Duration) (doneQuer
 		listQ += " AND t.project = ? "
 		listArgs = append(listArgs, proj)
 	}
+	fq, fargs := f.clause()
+	listQ += fq
+	listArgs = append(listArgs, fargs...)
 	if cutoff > 0 {
 		listQ += " AND COALESCE(" + lastTS + ", t.created_ts) >= ? "
 		listArgs = append(listArgs, cutoff)
