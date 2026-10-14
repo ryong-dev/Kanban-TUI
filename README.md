@@ -106,7 +106,7 @@ kb rm <id...>               delete a task or note permanently
 kb demote <id...>           reclassify a task as a note
 kb move <id> <status>       move task between columns (backlog, in_progress, testing, complete, done)
 kb event --type=... ...     generic event (used by hooks)
-kb count                    print open count (waybar)
+kb count                    print open count (--json adds active features, for bars)
 kb scope <name>             timeline for a scope
 kb project add|list|rm      manage project registry (rm --purge deletes its events)
 kb source add|list|rm       manage the directories kb sync scans
@@ -139,11 +139,23 @@ unchecked after done (those count as `skipped`).
 
 ## TUI
 
-Run `kb view` (alias `kb v`) to open the Bubbletea kanban board. Project tabs at
-the bottom, vim-style navigation (`h/j/k/l`), `1-4` to send the selected task to
-a column, `H/L` to move it one column over. Press `?` for the full keymap, `/` to
-filter, `d` to delete a task, `n` to turn it into a note, `D` to delete the
-active project. Use `-a` to view tasks across all projects, `-p <name>` to scope
+Run `kb view` (alias `kb v`) to open the board. It starts on **features**: one
+row per synced ODD feature with its progress bar and `done/total`, the task in
+progress, and `!n` when n of its done tasks are `completion-unverified`.
+Features with an active task come first, then open ones, then those completed
+in the last 7 days, each most recent first. The selected feature's ID and full
+title sit under the list. A last row, `Other tasks (n)`, holds everything that
+did not come from an ODD doc.
+
+`enter` opens the 4-column board scoped to the selected feature (all of its done
+tasks shown) or to the other tasks; `esc` goes back. `b` opens the unscoped
+board. Project tabs sit at the bottom (`tab`/`shift+tab`), and on the All tab a
+colored bar marks each row's project.
+
+On the board: vim-style navigation (`h/j/k/l`), `1-4` to send the selected task
+to a column, `H/L` to move it one column over, `/` to filter, `d` to delete a
+task, `n` to turn it into a note, `D` to delete the active project. Press `?`
+for the full keymap. Use `-a` to view across all projects, `-p <name>` to scope
 to a specific project.
 
 The focused column takes about half the width so its titles stay readable, and
@@ -151,6 +163,11 @@ the rest render as a preview. `IN PROGRESS` and `TESTING` carry WIP limits and
 turn red when breached; tasks in them show how long they have sat there. `DONE`
 shows the last 7 days — the all-time count lives in the header as `N older`.
 A `~` marks a task whose scope has `scope.shift`/`scope.expand` events.
+
+`kb count --json` keeps waybar's `text`/`alt`/`tooltip`/`class` open-task
+fields and adds `active_features` plus a `features` array (`id`, `title`,
+`project`, `done`, `total`, `active`) for features with a task in progress. The
+Omarchy bar widget in `integrations/omarchy` shows that number.
 
 ## Storage
 
