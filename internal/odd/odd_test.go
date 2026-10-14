@@ -40,7 +40,7 @@ func TestParseFixtures(t *testing.T) {
 					{ID: "C1", Title: "Mount the valve box; record the wiring in `docs/valves.md`. Verify the box at `abc1234`.", Done: true, Commits: []string{"abc1234"}},
 					{ID: "C2", Title: "Swap the controller: the old unit moves to the shed. Continuation keeps evidence `bcd2345` and repeats `abc1234`.", Done: true, Commits: []string{"bcd2345", "abc1234", "ccccccc"}},
 					{ID: "P2.1", Title: "Calibrate the flow sensor"},
-					{ID: "#4", Title: "Label every zone by hand"},
+					{ID: "#87333225", Title: "Label every zone by hand"},
 					{ID: "C4", Title: "Remove the manual tap.", Done: true, Commits: []string{"d594c4c"}},
 				},
 			},
@@ -289,5 +289,45 @@ func TestFlatTaskTitlesEndAtMetadataLabels(t *testing.T) {
 				t.Errorf("commits = %v, want %v", got.Commits, tt.wantCommits)
 			}
 		})
+	}
+}
+
+func TestFallbackIDsSurviveReordering(t *testing.T) {
+	ids := func(doc string) map[string]string {
+		t.Helper()
+		feat, err := Parse(strings.NewReader(doc), "f.md")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, tk := range feat.Tasks {
+			if !strings.HasPrefix(tk.ID, "#") {
+				t.Fatalf("task %q: ID %q is not a fallback ID", tk.Title, tk.ID)
+			}
+			out[tk.Title] = tk.ID
+		}
+		return out
+	}
+	before := ids("# F\n\n## Tasks\n\n- [ ] write the parser\n- [ ] ship it\n")
+	after := ids("# F\n\n## Tasks\n\n- [ ] add a new first step\n- [ ] Ship  it\n- [ ] write the parser\n")
+
+	if before["write the parser"] != after["write the parser"] {
+		t.Errorf("reordering re-keyed a task: %q -> %q", before["write the parser"], after["write the parser"])
+	}
+	if before["ship it"] != after["Ship  it"] {
+		t.Errorf("case/space changes re-keyed a task: %q -> %q", before["ship it"], after["Ship  it"])
+	}
+	if after["add a new first step"] == after["write the parser"] {
+		t.Errorf("distinct titles share the fallback ID %q", after["write the parser"])
+	}
+}
+
+func TestFallbackIDsStayUniqueForRepeatedTitles(t *testing.T) {
+	feat, err := Parse(strings.NewReader("# F\n\n## Tasks\n\n- [ ] retry\n- [ ] retry\n"), "f.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(feat.Tasks) != 2 || feat.Tasks[0].ID == feat.Tasks[1].ID {
+		t.Fatalf("repeated titles must get distinct IDs, got %+v", feat.Tasks)
 	}
 }

@@ -12,12 +12,16 @@
 //     checked for the task to be done.
 //
 // Checkboxes outside task sections (acceptance criteria, notes) are ignored.
+// A task without a recognizable ID gets a fallback ID derived from its title
+// ("#" plus a short hash), so inserting or reordering tasks does not re-key it.
 // Commit SHAs are hex strings of 7 to 40 characters in backticks, taken from
 // a task's own lines and from "Progress" entries that mention exactly one
 // task ID; an entry naming several tasks attributes its SHAs to none of them.
 package odd
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"io"
 	"path/filepath"
 	"regexp"
@@ -95,10 +99,10 @@ func Parse(r io.Reader, path string) (Feature, error) {
 	if p.feat.ID == "" && path != "" {
 		p.feat.ID = strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	}
-	for i := range p.tasks {
-		t := p.tasks[i]
+	used := map[string]int{}
+	for _, t := range p.tasks {
 		if t.ID == "" {
-			t.ID = "#" + strconv.Itoa(i+1)
+			t.ID = fallbackID(t.Title, used)
 		}
 		if t.group {
 			t.Done = t.items > 0 && t.checked == t.items
@@ -296,6 +300,21 @@ func splitID(text string) (id, title string) {
 		text = idSepRe.ReplaceAllString(text[len(id):], "")
 	}
 	return id, strings.TrimSpace(text)
+}
+
+// fallbackID derives an ID for a task that declares none from its title, so
+// the ID survives inserting or reordering tasks: "#" plus the first 8 hex
+// digits of the SHA-256 of the lowercased, whitespace-collapsed title.
+// Repeated titles get "-2", "-3", ... in document order. Editing the title
+// itself still changes the ID; only an explicit task ID is fully stable.
+func fallbackID(title string, used map[string]int) string {
+	sum := sha256.Sum256([]byte(strings.Join(strings.Fields(strings.ToLower(title)), " ")))
+	id := "#" + hex.EncodeToString(sum[:])[:8]
+	used[id]++
+	if n := used[id]; n > 1 {
+		id += "-" + strconv.Itoa(n)
+	}
+	return id
 }
 
 func featureID(value string) string {
