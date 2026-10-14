@@ -69,15 +69,18 @@ var skipDirs = map[string]bool{"node_modules": true, "vendor": true}
 
 // Discover returns every ODD feature doc (…/odd/tasks/*.md) under root in
 // lexical order. It skips .git, node_modules, vendor and hidden directories,
-// does not follow symlinks and ignores directories it cannot read.
+// and ignores directories it cannot read. A root that is itself a symlink is
+// resolved first; symlinks below the root are never followed. Returned paths
+// keep root as their prefix.
 func Discover(root string) ([]string, error) {
-	if _, err := os.Stat(root); err != nil {
+	walkRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
 		return nil, err
 	}
 	var out []string
-	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+	err = filepath.WalkDir(walkRoot, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
-			if path == root {
+			if path == walkRoot {
 				return err
 			}
 			if d != nil && d.IsDir() {
@@ -87,7 +90,7 @@ func Discover(root string) ([]string, error) {
 		}
 		if d.IsDir() {
 			name := d.Name()
-			if path != root && (strings.HasPrefix(name, ".") || skipDirs[name]) {
+			if path != walkRoot && (strings.HasPrefix(name, ".") || skipDirs[name]) {
 				return fs.SkipDir
 			}
 			return nil
@@ -99,7 +102,11 @@ func Discover(root string) ([]string, error) {
 		}
 		dir := filepath.Dir(path)
 		if filepath.Base(dir) == "tasks" && filepath.Base(filepath.Dir(dir)) == "odd" {
-			out = append(out, path)
+			rel, err := filepath.Rel(walkRoot, path)
+			if err != nil {
+				return err
+			}
+			out = append(out, filepath.Join(root, rel))
 		}
 		return nil
 	})

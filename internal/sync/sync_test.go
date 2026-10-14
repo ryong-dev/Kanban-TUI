@@ -321,6 +321,29 @@ func TestDiscoverSkipsIgnoredDirsAndSymlinks(t *testing.T) {
 	}
 }
 
+func TestDiscoverFollowsASymlinkedRootOnly(t *testing.T) {
+	real := t.TempDir()
+	writeDoc(t, real, "a.md", featureDoc)
+	elsewhere := t.TempDir()
+	writeDoc(t, elsewhere, "b.md", featureDoc)
+	if err := os.Symlink(elsewhere, filepath.Join(real, "linked")); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Join(t.TempDir(), "source")
+	if err := os.Symlink(real, root); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := Discover(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(root, "odd", "tasks", "a.md")
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("Discover(symlinked root) = %v, want [%s]", got, want)
+	}
+}
+
 func TestRunPicksMostAdvancedCopyOfAFeature(t *testing.T) {
 	root := t.TempDir()
 	writeDoc(t, filepath.Join(root, "a"), "feature-board.md", featureDoc)

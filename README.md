@@ -142,8 +142,9 @@ kb sync
 ```
 
 Every doc under a source (skipping `.git`, `node_modules`, `vendor`, hidden
-directories and symlinks) becomes a feature: its tasks land as kb tasks with
-source `odd` and the feature ID as scope. A checked task is done, with the
+directories and symlinks below the source; a source that is itself a symlink is
+followed) becomes a feature: its tasks land as kb tasks with source `odd` and
+the feature ID as scope. A checked task is done, with the
 commit SHAs the doc records as `commit` evidence; a checked task with no commit
 is closed but flagged `completion-unverified`. The first open task of a started
 feature is in progress and the rest are backlog. Sync appends events only on an
