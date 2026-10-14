@@ -13,6 +13,8 @@ function harness(options: {
   getSession?: (parameters: any) => Promise<any>
   env?: Record<string, string>
   reconcileError?: Error
+  count?: string
+  syncError?: Error
 } = {}) {
   const calls: Call[] = []
   const dependencies = {
@@ -23,6 +25,16 @@ function harness(options: {
       calls.push(call)
       if (args[0] === "detect-project") return options.project ?? "kanban-tui"
       if (args[0] === "list") return options.list ?? "Aug 10  Fix adapter"
+      if (args[0] === "sync") {
+        if (options.syncError) throw options.syncError
+        return "new 0, updated 0, done 0, skipped 0"
+      }
+      if (args[0] === "count") {
+        return options.count ?? JSON.stringify({
+          active_features: 1,
+          features: [{ id: "feat-a", title: "Feature A", project: "kanban-tui", done: 2, total: 5, active: "T3 Build it" }],
+        })
+      }
       if (args[0] === "reconcile") {
         if (options.reconcileError) throw options.reconcileError
         return "{\"schema_version\":1}"
@@ -155,6 +167,83 @@ describe("OpenCode kanban adapter", () => {
     await hooks.event({ event: { type: "session.idle", properties: { sessionID: "child" } } })
 
     expect(h.calls.filter((call) => call.args[0] === "reconcile")).toHaveLength(0)
+  })
+
+  async function transform(hooks: any, sessionID = "top") {
+    const output = { system: ["host prompt"] }
+    await hooks["experimental.chat.system.transform"]({ sessionID }, output)
+    return output.system.join("\n")
+  }
+
+  test("first top-level transform syncs the project once before listing", async () => {
+    const h = harness()
+    const hooks: any = await plugin(h)
+    await created(hooks, "top")
+
+    await transform(hooks)
+    await transform(hooks)
+
+    const syncs = h.calls.filter((call) => call.args[0] === "sync")
+    expect(syncs.map((call) => call.args)).toEqual([["sync", "--project", "kanban-tui"]])
+    const order = h.calls.map((call) => call.args[0])
+    expect(order.indexOf("sync")).toBeLessThan(order.indexOf("list"))
+  })
+
+  test("guidance lists active features before open tasks", async () => {
+    const h = harness()
+    const hooks: any = await plugin(h)
+    await created(hooks, "top")
+
+    const system = await transform(hooks)
+
+    expect(h.calls.some((call) => call.args.join(" ") === "count --json --project kanban-tui")).toBe(true)
+    expect(system).toContain("Feature A (feat-a) 2/5")
+    expect(system).toContain("T3 Build it")
+    expect(system.indexOf("Feature A")).toBeLessThan(system.indexOf("Fix adapter"))
+    expect(system).not.toContain("new 0, updated 0")
+  })
+
+  test("procedure says ODD tasks are tracked and must not be duplicated", async () => {
+    const h = harness()
+    const hooks: any = await plugin(h)
+    await created(hooks, "top")
+
+    const system = await transform(hooks)
+
+    expect(system).toContain("ODD")
+    expect(system).toMatch(/duplicat[^\n]*ODD/)
+  })
+
+  test("sync failure and unreadable counts still inject the open tasks", async () => {
+    const h = harness({ syncError: new Error("sync exploded"), count: "not json" })
+    const hooks: any = await plugin(h)
+    await created(hooks, "top")
+
+    const system = await transform(hooks)
+
+    expect(system).toContain("Fix adapter")
+    expect(system).not.toContain("Active features")
+  })
+
+  test("no active features prints no features block", async () => {
+    const h = harness({ count: JSON.stringify({ active_features: 0, features: [] }) })
+    const hooks: any = await plugin(h)
+    await created(hooks, "top")
+
+    const system = await transform(hooks)
+
+    expect(system).not.toContain("Active features")
+    expect(system).toContain("Fix adapter")
+  })
+
+  test("child sessions never sync", async () => {
+    const h = harness()
+    const hooks: any = await plugin(h)
+    await created(hooks, "child", "parent")
+
+    await transform(hooks, "child")
+
+    expect(h.calls.filter((call) => call.args[0] === "sync")).toHaveLength(0)
   })
 
   test("production spawn does not mark first reconcile and returns core output", async () => {

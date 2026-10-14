@@ -88,8 +88,12 @@ an already-running process will not see the new file.
 
 OpenCode has a different lifecycle from Claude Code:
 
-- Every top-level system transform receives current project-scoped open tasks
-  and the task-versus-note procedure, including after later turns or compaction.
+- The first top-level system transform of a session runs
+  `kb sync --project <name>` once, quietly and best-effort.
+- Every top-level system transform receives the project's active ODD features
+  (from `kb count --json`), its open tasks and the task-versus-note procedure,
+  including after later turns or compaction. The procedure says ODD tasks are
+  tracked automatically and must not be duplicated as kb tasks.
 - The first top-level `session.idle` refreshes tasks and dispatches one synthetic
   audit turn. Child sessions are ignored and a failed dispatch may retry on the
   next idle event.
