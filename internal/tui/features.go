@@ -16,6 +16,7 @@ import (
 type featuresLoadedMsg struct {
 	features []event.Feature
 	other    int
+	someday  int
 }
 
 var (
@@ -35,7 +36,10 @@ func (m *Model) loadFeatures() tea.Cmd {
 		if err != nil {
 			return errMsg{err}
 		}
-		return featuresLoadedMsg{features: feats, other: other}
+		// The someday count is a footer hint; losing it must not cost the
+		// screen.
+		someday, _ := event.CountSomeday(m.db, proj)
+		return featuresLoadedMsg{features: feats, other: other, someday: someday}
 	}
 }
 
@@ -468,6 +472,12 @@ func (m *Model) renderFeaturesStatus(width int) string {
 	case m.flash != "":
 		return flashStyle.Render(truncate("  "+m.flash, width)) + "\n"
 	default:
-		return helpStyle.Render(truncate("  ?: keys • enter: open • b: full board • tab: project • q: quit", width)) + "\n"
+		hint := "  ?: keys • enter: open • b: full board • tab: project • q: quit"
+		if m.someday > 0 {
+			// Parked tasks are off the board on purpose; one unobtrusive
+			// count says they still exist and where to find them.
+			hint += fmt.Sprintf(" • %d someday", m.someday)
+		}
+		return helpStyle.Render(truncate(hint, width)) + "\n"
 	}
 }

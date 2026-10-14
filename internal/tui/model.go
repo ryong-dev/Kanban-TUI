@@ -55,6 +55,7 @@ type Model struct {
 	// Features screen state
 	features   []event.Feature
 	otherOpen  int // open tasks outside every ODD feature
+	someday    int // tasks parked in someday, shown in the footer
 	featIdx    int // cursor; len(features) is the "Other tasks" row
 	featScroll int
 	scope      *boardScope // what the board shows; nil = everything

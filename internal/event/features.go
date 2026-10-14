@@ -182,7 +182,7 @@ func featureTitle(metas ...string) string {
 // did not come from an ODD doc: the board's "other tasks" bucket.
 func CountOtherOpen(d *sql.DB, project string) (int, error) {
 	q := `SELECT COUNT(*) FROM v_task_latest t
-	      WHERE t.status != 'done' AND COALESCE(t.source, '') != ?`
+	      WHERE ` + openStatusSQL + ` AND COALESCE(t.source, '') != ?`
 	args := []any{SourceODD}
 	if project != "" {
 		q += " AND t.project = ? "

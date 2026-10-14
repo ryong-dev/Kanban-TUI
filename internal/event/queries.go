@@ -173,13 +173,7 @@ func DeleteProjectEvents(d *sql.DB, project string) (int64, error) {
 }
 
 func ListOpen(d *sql.DB, project string, limit int) ([]OpenTask, error) {
-	q := taskSelect + `
-        WHERE  NOT EXISTS (
-                   SELECT 1 FROM events done
-                   WHERE  done.type   = 'task.done'
-                     AND  done.ref_id = t.id
-               )
-    `
+	q := taskSelect + ` WHERE ` + openStatusSQL
 	args := []any{}
 	if project != "" {
 		q += " AND t.project = ? "
@@ -212,7 +206,7 @@ func ListByStatus(d *sql.DB, project string, doneLimit int, doneWindow time.Dura
 // ListByStatusFiltered is ListByStatus over one slice of the board: a single
 // feature, or everything that did not come from an ODD doc.
 func ListByStatusFiltered(d *sql.DB, project string, f BoardFilter, doneLimit int, doneWindow time.Duration) (*BoardResult, error) {
-	q := taskSelect + ` WHERE t.status != 'done' `
+	q := taskSelect + ` WHERE ` + openStatusSQL
 	args := []any{}
 	if project != "" {
 		q += " AND t.project = ? "
@@ -673,7 +667,7 @@ func ListBySession(d *sql.DB, project, sessionID string) ([]ReconcileTask, error
 		JOIN   events base ON base.id = t.id
 		WHERE  t.project = ?
 		  AND  COALESCE(base.session_id, '') = ?
-		  AND  t.status != 'done'
+		  AND `+openStatusSQL+`
 		ORDER BY t.id
 	`, project, sessionID)
 	if err != nil {
@@ -710,7 +704,7 @@ func ListStale(d *sql.DB, project string, now, staleAfter int64, limit int) ([]R
 			FROM   v_task_latest t
 			JOIN   events base ON base.id = t.id
 			WHERE  t.project = ?
-			  AND  t.status != 'done'
+			  AND `+openStatusSQL+`
 		)
 		WHERE  last_ts < ?
 		ORDER BY last_ts ASC, id ASC

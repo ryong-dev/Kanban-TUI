@@ -164,3 +164,15 @@ func TestUpdateBoard_esc_clears_filter_before_leaving(t *testing.T) {
 		t.Errorf("second esc: screen = %v, want ScreenFeatures", m.screen)
 	}
 }
+
+func TestViewFeatures_footer_shows_someday_count_only_when_nonzero(t *testing.T) {
+	m := newFeaturesModel(100)
+	if plain := stripANSI(m.View()); strings.Contains(plain, "someday") {
+		t.Errorf("footer mentions someday with none parked:\n%s", plain)
+	}
+	m.Update(featuresLoadedMsg{features: sampleFeatures(), other: 7, someday: 12})
+	plain := stripANSI(m.View())
+	if !strings.Contains(plain, "12 someday") {
+		t.Errorf("footer missing the someday count:\n%s", plain)
+	}
+}

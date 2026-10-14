@@ -40,13 +40,15 @@ var validStatuses = map[string]bool{
 	StatusInProgress: true,
 	StatusTesting:    true,
 	StatusDone:       true,
+	StatusSomeday:    true,
 }
 
 func ValidStatus(s string) bool {
 	return validStatuses[s]
 }
 
-// AllStatuses returns the ordered list of kanban columns.
+// AllStatuses returns the ordered list of kanban columns. StatusSomeday is a
+// valid status but deliberately not a column: parked tasks stay off the board.
 func AllStatuses() []string {
 	return []string{StatusBacklog, StatusInProgress, StatusTesting, StatusDone}
 }

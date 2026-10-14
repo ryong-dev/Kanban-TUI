@@ -53,6 +53,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case featuresLoadedMsg:
 		m.features = msg.features
 		m.otherOpen = msg.other
+		m.someday = msg.someday
 		m.clampFeatureCursor()
 
 	case boardLoadedMsg:

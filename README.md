@@ -24,6 +24,12 @@ something already finished — a merged PR, a confirmed root cause, a decision.
 Notes stay out of `kb list`, `kb count`, and the board, so recording history
 never inflates the backlog.
 
+A task nobody will touch soon can be parked with status `someday`. It keeps its
+history but leaves the board, `kb list`, `kb count` and the reconcile stale
+review; `kb someday` lists parked tasks, `kb someday sweep` parks every manual
+task idle past a threshold, and `kb move <id> backlog` brings one back. Tasks
+synced from ODD docs are never swept.
+
 ## Install
 
 ```
@@ -104,7 +110,9 @@ kb notes                    show recent notes
 kb done <id>                mark a task done
 kb rm <id...>               delete a task or note permanently
 kb demote <id...>           reclassify a task as a note
-kb move <id> <status>       move task between columns (backlog, in_progress, testing, complete, done)
+kb move <id> <status>       move task between columns (backlog, in_progress, testing, done, someday)
+kb someday                  list tasks parked off the board
+kb someday sweep            park open tasks idle for 30d (--older-than, --dry-run; ODD tasks never move)
 kb event --type=... ...     generic event (used by hooks)
 kb count                    print open count (--json adds active features, for bars)
 kb scope <name>             timeline for a scope

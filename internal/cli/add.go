@@ -96,7 +96,7 @@ func findDuplicate(d dbQuerier, project, scope, title, closure string) (int64, e
 		SELECT t.id, t.project, COALESCE(t.scope, ''), t.title, COALESCE(base.meta_json, '')
 		FROM   v_task_latest t
 		JOIN   events base ON base.id = t.id
-		WHERE  t.status != 'done' AND t.project = ?
+		WHERE  t.status NOT IN ('done', 'someday') AND t.project = ?
 	`, project)
 	if err != nil {
 		return 0, err
