@@ -53,10 +53,10 @@ The data that answers that already exists in ODD docs; kb just does not read it.
 
 ## Tasks
 
-- [x] T1 ODD doc parser (`internal/odd`): formats A and B, task IDs, checked
+- [x] T1 ODD doc parser (commit `8070b2f`) (`internal/odd`): formats A and B, task IDs, checked
       state, commit SHAs. Route: delegated writer. Check: `go test ./internal/odd/...`
       with fixtures from both formats (RED first).
-- [ ] T2 Sources and sync: `sources` migration, `kb source add|list|rm`,
+- [x] T2 Sources and sync (commits `bcff7dc`, `a9846a5`, `fa7bacc`): `sources` migration, `kb source add|list|rm`,
       `kb sync`, `commit` evidence type, idempotent event writes. Route: delegated
       writer. Check: `go test ./...`, sync twice yields no new events.
 - [ ] T3 Feature board: TUI grouped by feature with n/m and active task;
@@ -82,6 +82,8 @@ The data that answers that already exists in ODD docs; kb just does not read it.
 - 2026-10-14: feature doc created after exploration; branch created.
 - 2026-10-14: T1 done (delegated writer). RED: stub Parse returned an empty Feature, `TestParseFixtures/flat` failed with `got odd.Feature{ID:"", ...}`. GREEN: `go test ./internal/odd/...` ok (19 subtests), `go vet` clean, `go test ./...` ok. Real docs: fck-nat-runners 5/5, split-review-phase1 9/9, split-review-phase2 7/7, chat-harness-rework 8/8, chat-context-hardening 4/5 (active T5), reviewer-code-memory 11/11, reviewer-metrics-baseline 2/2, reviewer-remove-query-index 5/5. Known limitation: progress entries that mention several task IDs attach their SHAs to each of them.
 
+- 2026-10-14: T2 done (delegated writer). RED: `ValidateEvidence(commit, "8070b2f")` returned `unknown evidence_type`; progress rule test got `T1 commits = [aaaaaaa bbbbbbb eeeeeee]`; sync stub tests failed (`counts new=0 ... want 4/2/0/0`, `Discover = []`). GREEN: `go test ./...` ok, `go vet ./...` clean. Manual scratch DB (`KB_DB`), source infra: run 1 `fck-nat-runners 5/5`, `split-review-phase1 9/9`, `split-review-phase2 7/7`, new 21 done 21; run 2 new 0 updated 0 done 0 skipped 0; events 63 before and after run 2. Decision: a checked task without commits is closed (task.done) and flagged completion-unverified on its task.update meta (11 of 21 in infra); duplicate feature IDs within a project (worktree copies) resolve to the most advanced copy. Progress entries naming several task IDs no longer attach SHAs (T1 limitation fixed). Size: ~1,300 lines with tests, above the ~400 heuristic because sources, sync, evidence and CLI land together as planned for PR1.
+
 ## Next step
 
-T2 sources and sync.
+T3 feature board.
