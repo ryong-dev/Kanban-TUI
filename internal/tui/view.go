@@ -96,6 +96,8 @@ func (m *Model) View() string {
 	}
 
 	switch m.screen {
+	case ScreenFeatures:
+		return m.viewFeatures()
 	case ScreenBoard:
 		return m.viewBoard()
 	case ScreenAddTask:
@@ -305,7 +307,12 @@ func (m *Model) renderColHeader(ci int, status string, tasks []event.OpenTask, m
 		text = fmt.Sprintf("%s %s", label, countText)
 		short = text
 	}
-	if status == event.StatusDone {
+	if status == event.StatusDone && !m.doneWindowed() {
+		// A feature's board shows all of its done work: that is its progress.
+		countText = fmt.Sprintf("%d", count)
+		text = fmt.Sprintf("%s %d", label, count)
+		short = text
+	} else if status == event.StatusDone {
 		countText = fmt.Sprintf("%d", m.doneInWindow)
 		text = fmt.Sprintf("%s %d this week", label, m.doneInWindow)
 		short = fmt.Sprintf("%s %d/wk", label, m.doneInWindow)
@@ -318,7 +325,7 @@ func (m *Model) renderColHeader(ci int, status string, tasks []event.OpenTask, m
 			marks = append(marks, fmt.Sprintf("↑%d", start))
 			shortMarks = append(shortMarks, fmt.Sprintf("↑%d", start))
 		}
-		if status == event.StatusDone && m.doneTotal > m.doneInWindow {
+		if status == event.StatusDone && m.doneWindowed() && m.doneTotal > m.doneInWindow {
 			// Older done work is not "hidden below" — it is outside the window
 			// on purpose. Say so instead of pretending it scrolls.
 			older := m.doneTotal - m.doneInWindow
@@ -628,8 +635,12 @@ func (m *Model) renderStatusLine() string {
 		return flashStyle.Render(truncate("  "+m.flash, m.width)) + "\n"
 	case m.filter != "":
 		return dimStyle.Render(truncate(fmt.Sprintf("  filter: %s   (esc to clear)", m.filter), m.width)) + "\n"
+	case m.scopeLabel() != "":
+		// The board is a slice now; it must say which one.
+		return dimStyle.Render(truncate("  "+m.scopeLabel(), m.width/2)) +
+			helpStyle.Render(truncate("  esc: features • ?: keys • /: filter • enter: detail", maxInt(4, m.width-m.width/2))) + "\n"
 	default:
-		return helpStyle.Render(truncate("  ?: keys • /: filter • enter: detail • a: add • d: delete", m.width)) + "\n"
+		return helpStyle.Render(truncate("  esc: features • ?: keys • /: filter • enter: detail • a: add", m.width)) + "\n"
 	}
 }
 
@@ -642,7 +653,14 @@ func (m *Model) totalOpen() int {
 }
 
 func (m *Model) viewHelp() string {
+	// An empty description marks a section heading.
 	rows := [][2]string{
+		{"features", ""},
+		{"j/k ↑/↓", "move between features"},
+		{"enter", "open the feature's board (last row: other tasks)"},
+		{"b", "open the full board"},
+		{"board", ""},
+		{"esc", "clear the filter, then back to features"},
 		{"h/l ←/→", "move between columns"},
 		{"j/k ↑/↓", "move between tasks"},
 		{"g/G", "first / last task in column"},
@@ -650,9 +668,10 @@ func (m *Model) viewHelp() string {
 		{"1-4", "send the task to a column"},
 		{"enter/i", "open task detail"},
 		{"/", "filter by text or #id (esc clears)"},
-		{"a", "add a task"},
 		{"d", "delete the task (asks first)"},
 		{"n", "turn the task into a note"},
+		{"everywhere", ""},
+		{"a", "add a task"},
 		{"tab/shift+tab", "switch project"},
 		{"D", "delete the active project"},
 		{"?", "close this help"},
@@ -661,8 +680,12 @@ func (m *Model) viewHelp() string {
 
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("keys") + "\n")
-	b.WriteString(faintStyle.Render(strings.Repeat("─", maxInt(1, m.width-2))) + "\n\n")
+	b.WriteString(faintStyle.Render(strings.Repeat("─", maxInt(1, m.width-2))) + "\n")
 	for _, r := range rows {
+		if r[1] == "" {
+			b.WriteString("\n  " + labelStyle.Render(r[0]) + "\n")
+			continue
+		}
 		b.WriteString(fmt.Sprintf("  %s  %s\n",
 			lipgloss.NewStyle().Bold(true).Foreground(fg).Width(14).Render(r[0]),
 			dimStyle.Render(r[1])))

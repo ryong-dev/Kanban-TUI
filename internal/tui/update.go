@@ -16,6 +16,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyMsg:
 		switch m.screen {
+		case ScreenFeatures:
+			return m.updateFeatures(msg)
 		case ScreenBoard:
 			return m.updateBoard(msg)
 		case ScreenAddTask:
@@ -41,12 +43,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if name == m.initialProject {
 					m.activeTab = i
 					m.initialProject = "" // consume so we don't re-apply on subsequent reloads
-					return m, m.loadBoard()
+					return m, m.reload()
 				}
 			}
 			// Requested project not in registry — stay on "All".
 			m.initialProject = ""
 		}
+
+	case featuresLoadedMsg:
+		m.features = msg.features
+		m.otherOpen = msg.other
+		m.clampFeatureCursor()
 
 	case boardLoadedMsg:
 		m.board = msg.board
@@ -63,10 +70,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.loadBoard()
 
 	case taskAddedMsg:
-		m.screen = ScreenBoard
+		m.screen = m.prevScreen
 		m.input = ""
 		m.addProject = ""
-		return m, tea.Batch(m.loadBoard(), m.loadTabs())
+		return m, tea.Batch(m.reload(), m.loadTabs())
 
 	case taskDeletedMsg:
 		m.screen = ScreenBoard
@@ -81,7 +88,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(m.loadBoard(), m.loadTabs())
 
 	case projectDeletedMsg:
-		m.screen = ScreenBoard
+		m.screen = ScreenFeatures
+		m.scope = nil
 		m.deleteProject = ""
 		if msg.purged {
 			m.flash = fmt.Sprintf("deleted project %q and its events", msg.name)
@@ -90,7 +98,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		// The active tab index is stale once a tab disappears.
 		m.activeTab = 0
-		return m, tea.Batch(m.loadTabs(), m.loadBoard())
+		return m, tea.Batch(m.loadTabs(), m.loadFeatures())
 
 	case detailLoadedMsg:
 		m.detailTask = &msg.task
@@ -130,12 +138,14 @@ func (m *Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.filter = ""
 		return m, nil
 
+	// Esc peels one layer: the text filter first, then the board itself.
 	case "esc":
 		if m.filter != "" {
 			m.filter = ""
 			m.resetScroll()
+			return m, nil
 		}
-		return m, nil
+		return m.closeBoard()
 
 	// Delete the active project. Capital letter on purpose: this is the most
 	// destructive key on the board and must not sit next to task navigation.
@@ -145,18 +155,26 @@ func (m *Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.flash = "select a project tab first"
 			return m, nil
 		}
+		m.prevScreen = ScreenBoard
 		m.deleteProject = proj
 		m.deleteProjectCount = m.projectEventCount(proj)
 		m.screen = ScreenConfirmDeleteProject
 		return m, nil
 
-	// Tab navigation
+	// Tab navigation. A feature belongs to one project, so switching project
+	// from a feature's board lands on the new project's features instead.
 	case "tab":
 		m.activeTab = (m.activeTab + 1) % len(m.tabs)
+		if m.scope != nil && m.scope.feature != "" {
+			return m.closeBoard()
+		}
 		return m, m.loadBoard()
 
 	case "shift+tab":
 		m.activeTab = (m.activeTab - 1 + len(m.tabs)) % len(m.tabs)
+		if m.scope != nil && m.scope.feature != "" {
+			return m.closeBoard()
+		}
 		return m, m.loadBoard()
 
 	// Column navigation
@@ -204,30 +222,8 @@ func (m *Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 	// Add task
 	case "a":
-		proj := m.activeProject()
-		if proj != "" {
-			m.addProject = proj
-			m.screen = ScreenAddTask
-			m.input = ""
-			return m, nil
-		}
-		// All tab — need project picker, use first registered if only one
-		if len(m.tabs) == 2 {
-			m.addProject = m.tabs[1]
-			m.screen = ScreenAddTask
-			m.input = ""
-			return m, nil
-		}
-		if len(m.tabs) <= 1 {
-			m.err = errMsg{errNoProjects}
-			return m, nil
-		}
-		// Multiple projects — switch to first project tab then add
-		m.activeTab = 1
-		m.addProject = m.tabs[1]
-		m.screen = ScreenAddTask
-		m.input = ""
-		return m, nil
+		m.prevScreen = ScreenBoard
+		return m.startAdd()
 
 	// Delete the selected task (confirmation first — this is irreversible).
 	case "d", "delete":
@@ -256,6 +252,35 @@ func (m *Model) updateBoard(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	}
 
+	return m, nil
+}
+
+// startAdd opens the add-task prompt for the active project. The caller sets
+// prevScreen, which is where the prompt returns.
+func (m *Model) startAdd() (tea.Model, tea.Cmd) {
+	proj := m.activeProject()
+	if proj != "" {
+		m.addProject = proj
+		m.screen = ScreenAddTask
+		m.input = ""
+		return m, nil
+	}
+	// All tab — need project picker, use first registered if only one
+	if len(m.tabs) == 2 {
+		m.addProject = m.tabs[1]
+		m.screen = ScreenAddTask
+		m.input = ""
+		return m, nil
+	}
+	if len(m.tabs) <= 1 {
+		m.err = errMsg{errNoProjects}
+		return m, nil
+	}
+	// Multiple projects — switch to first project tab then add
+	m.activeTab = 1
+	m.addProject = m.tabs[1]
+	m.screen = ScreenAddTask
+	m.input = ""
 	return m, nil
 }
 
@@ -415,18 +440,18 @@ func (m *Model) updateConfirmDeleteProject(msg tea.KeyMsg) (tea.Model, tea.Cmd) 
 		if m.deleteProject != "" {
 			return m, m.deleteProjectCmd(m.deleteProject, true)
 		}
-		m.screen = ScreenBoard
+		m.screen = m.prevScreen
 		return m, nil
 
 	case "u":
 		if m.deleteProject != "" {
 			return m, m.deleteProjectCmd(m.deleteProject, false)
 		}
-		m.screen = ScreenBoard
+		m.screen = m.prevScreen
 		return m, nil
 
 	case "n", "N", "esc", "q":
-		m.screen = ScreenBoard
+		m.screen = m.prevScreen
 		m.deleteProject = ""
 		return m, nil
 	}
@@ -449,7 +474,7 @@ func (m *Model) updateAddTask(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.Quit
 
 	case "esc":
-		m.screen = ScreenBoard
+		m.screen = m.prevScreen
 		m.input = ""
 		m.addProject = ""
 		return m, nil
