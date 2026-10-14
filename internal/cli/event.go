@@ -3,7 +3,6 @@ package cli
 import (
 	"fmt"
 
-	"github.com/Ryong256/kanban/internal/db"
 	"github.com/Ryong256/kanban/internal/event"
 	"github.com/spf13/cobra"
 )
@@ -37,11 +36,11 @@ already happened; notes have no status and never reach the board.`,
 			if title == "" {
 				return fmt.Errorf("--title is required")
 			}
-			d, err := db.Open()
+			d, closeDB, err := openDB()
 			if err != nil {
 				return err
 			}
-			defer d.Close()
+			defer closeDB()
 			id, err := event.Add(d, event.Insert{
 				Type:      event.Type(typ),
 				Project:   DetectAndRegisterProject(d, project),

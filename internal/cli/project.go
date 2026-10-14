@@ -8,7 +8,6 @@ import (
 
 	"database/sql"
 
-	"github.com/Ryong256/kanban/internal/db"
 	"github.com/Ryong256/kanban/internal/event"
 	"github.com/Ryong256/kanban/internal/project"
 	"github.com/spf13/cobra"
@@ -27,14 +26,14 @@ func DetectProject(override string) string {
 	if override != "" {
 		return override
 	}
-	d, err := db.Open()
+	d, closeDB, err := openDB()
 	if err != nil {
 		if env := os.Getenv("KB_PROJECT"); env != "" {
 			return env
 		}
 		return detectFromFS()
 	}
-	defer d.Close()
+	defer closeDB()
 	return DetectProjectDB(d, "")
 }
 
@@ -189,11 +188,11 @@ func newProjectAddCmd() *cobra.Command {
 			if !info.IsDir() {
 				return fmt.Errorf("path %q is not a directory", abs)
 			}
-			d, err := db.Open()
+			d, closeDB, err := openDB()
 			if err != nil {
 				return err
 			}
-			defer d.Close()
+			defer closeDB()
 			if err := project.Add(d, name, abs); err != nil {
 				return err
 			}
@@ -209,11 +208,11 @@ func newProjectListCmd() *cobra.Command {
 		Aliases: []string{"ls"},
 		Short:   "List registered projects",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			d, err := db.Open()
+			d, closeDB, err := openDB()
 			if err != nil {
 				return err
 			}
-			defer d.Close()
+			defer closeDB()
 			projects, err := project.List(d)
 			if err != nil {
 				return err
@@ -245,11 +244,11 @@ events too — that cannot be undone.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			name := args[0]
-			d, err := db.Open()
+			d, closeDB, err := openDB()
 			if err != nil {
 				return err
 			}
-			defer d.Close()
+			defer closeDB()
 
 			if purge {
 				n, err := event.DeleteProjectEvents(d, name)
@@ -292,7 +291,7 @@ func newDetectProjectCmd() *cobra.Command {
 				}
 				dir = abs
 			}
-			d, err := db.Open()
+			d, closeDB, err := openDB()
 			if err != nil {
 				// DB unavailable — fall back to pure FS lookup.
 				if dir == "" {
@@ -307,7 +306,7 @@ func newDetectProjectCmd() *cobra.Command {
 				}
 				return nil
 			}
-			defer d.Close()
+			defer closeDB()
 			name := ResolveProjectReadOnly(d, dir)
 			if name != "" {
 				fmt.Println(name)

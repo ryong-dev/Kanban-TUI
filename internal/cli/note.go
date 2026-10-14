@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Ryong256/kanban/internal/db"
 	"github.com/Ryong256/kanban/internal/event"
 	"github.com/spf13/cobra"
 )
@@ -30,11 +29,11 @@ as stale backlog.
 Use ` + "`kb add`" + ` instead when there is future work with a done condition.`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			d, err := db.Open()
+			d, closeDB, err := openDB()
 			if err != nil {
 				return err
 			}
-			defer d.Close()
+			defer closeDB()
 			id, err := event.Add(d, event.Insert{
 				Type:    event.Note,
 				Project: DetectAndRegisterProject(d, project),
