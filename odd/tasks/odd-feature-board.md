@@ -59,7 +59,7 @@ The data that answers that already exists in ODD docs; kb just does not read it.
 - [x] T2 Sources and sync (commits `bcff7dc`, `a9846a5`, `fa7bacc`): `sources` migration, `kb source add|list|rm`,
       `kb sync`, `commit` evidence type, idempotent event writes. Route: delegated
       writer. Check: `go test ./...`, sync twice yields no new events.
-- [ ] T3 Feature board: TUI grouped by feature with n/m and active task;
+- [x] T3 Feature board (commits `a9b17a3`, `146bfd8`, `de141ee`, `14d371d`, `900e635`): TUI grouped by feature with n/m and active task;
       `kb count --json` reports active features; bar widget reads it. Route:
       delegated writer. Check: `go test ./internal/tui/... ./internal/cli/...`.
 - [ ] T4 Cleanup: `kb someday` (move stale manual tasks off the board, list
@@ -83,7 +83,8 @@ The data that answers that already exists in ODD docs; kb just does not read it.
 - 2026-10-14: T1 done (delegated writer). RED: stub Parse returned an empty Feature, `TestParseFixtures/flat` failed with `got odd.Feature{ID:"", ...}`. GREEN: `go test ./internal/odd/...` ok (19 subtests), `go vet` clean, `go test ./...` ok. Real docs: fck-nat-runners 5/5, split-review-phase1 9/9, split-review-phase2 7/7, chat-harness-rework 8/8, chat-context-hardening 4/5 (active T5), reviewer-code-memory 11/11, reviewer-metrics-baseline 2/2, reviewer-remove-query-index 5/5. Known limitation: progress entries that mention several task IDs attach their SHAs to each of them.
 
 - 2026-10-14: T2 done (delegated writer). RED: `ValidateEvidence(commit, "8070b2f")` returned `unknown evidence_type`; progress rule test got `T1 commits = [aaaaaaa bbbbbbb eeeeeee]`; sync stub tests failed (`counts new=0 ... want 4/2/0/0`, `Discover = []`). GREEN: `go test ./...` ok, `go vet ./...` clean. Manual scratch DB (`KB_DB`), source infra: run 1 `fck-nat-runners 5/5`, `split-review-phase1 9/9`, `split-review-phase2 7/7`, new 21 done 21; run 2 new 0 updated 0 done 0 skipped 0; events 63 before and after run 2. Decision: a checked task without commits is closed (task.done) and flagged completion-unverified on its task.update meta (11 of 21 in infra); duplicate feature IDs within a project (worktree copies) resolve to the most advanced copy. Progress entries naming several task IDs no longer attach SHAs (T1 limitation fixed). Size: ~1,300 lines with tests, above the ~400 heuristic because sources, sync, evidence and CLI land together as planned for PR1.
+- 2026-10-14: T3 done (delegated writer). RED: `ListFeatures` stub `got 0 features [], want 4`, `CountOtherOpen = 0, want 2`, `alpha backlog = 3, want 0`; TUI `unknown screen` for the features view and `j: featIdx = 0, want 1`; count `active_features = <nil>, want 1`. GREEN: `go test ./...` 259 passed, `go vet ./...` clean, `install-harness.sh` OK. Manual scratch DB (`KB_DB`): infra only → `{"active_features":0,...,"features":[],"text":"0"}` (all 3 infra features complete); plus LAYA-IA-SDK-worktrees → `{"active_features":1,"features":[{"id":"chat-context-hardening","title":"Chat context hardening","project":"laya-sdk","done":4,"total":5,"active":"T5 Measure"}],"text":"1",...}`. Decisions: `kb view` opens on a features screen (active, open, then complete features inside the 7-day done window); enter scopes the 4-column board to a feature (all its done tasks, no window) or to non-ODD tasks, `b` opens the unscoped board, esc returns; `!n` marks unverified done tasks; the bar widget shows icon plus active-feature count (the open-task total stays off the bar) and falls back to icon-only for an older kb. Size: ~1,480 lines with tests, above the ~400 heuristic; it is one PR slice (PR2) as planned.
 
 ## Next step
 
-T3 feature board.
+T4 cleanup.
