@@ -1,6 +1,9 @@
 import type { Plugin } from "@opencode-ai/plugin"
 
 const MEMORY_TOOL = "engram_mem_save"
+// SYNC_TIMEOUT_MS bounds the session-start sync, matching the Claude hook's
+// `timeout 10`: a slow or stuck scan must not hold up the first prompt.
+const SYNC_TIMEOUT_MS = 10_000
 const GUIDANCE_START = "<!-- kb-opencode-guidance:start -->"
 const GUIDANCE_END = "<!-- kb-opencode-guidance:end -->"
 const MIRRORED_TYPES = new Set([
@@ -44,10 +47,24 @@ type PluginContext = {
 type KanbanDependencies = {
   hooksDisabled: () => boolean
   reconciling: () => boolean
-  runKb: (args: readonly string[], cwd: string) => Promise<string | undefined>
+  runKb: (args: readonly string[], cwd: string, timeoutMs?: number) => Promise<string | undefined>
+  syncTimeoutMs: number
 }
 
-async function runKb(args: readonly string[], cwd: string): Promise<string | undefined> {
+// withTimeout resolves to undefined once ms elapse, leaving the slower
+// promise to settle unobserved.
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const expired = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), ms)
+  })
+  return Promise.race([promise, expired]).finally(() => clearTimeout(timer))
+}
+
+// runKb runs kb and returns its trimmed stdout, or undefined on any failure.
+// With timeoutMs the child is killed once that much time has passed.
+async function runKb(args: readonly string[], cwd: string, timeoutMs?: number): Promise<string | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
     const bun = (globalThis as any).Bun
     const child = bun.spawn(["kb", ...args], {
@@ -57,11 +74,14 @@ async function runKb(args: readonly string[], cwd: string): Promise<string | und
       stderr: "ignore",
       env: bun.env,
     })
+    if (timeoutMs !== undefined) timer = setTimeout(() => child.kill(), timeoutMs)
     const stdout = await new Response(child.stdout).text()
     if ((await child.exited) !== 0) return undefined
     return stdout.trim()
   } catch {
     return undefined
+  } finally {
+    clearTimeout(timer)
   }
 }
 
@@ -69,6 +89,7 @@ const defaultDependencies: KanbanDependencies = {
   hooksDisabled: () => (globalThis as any).process?.env?.KB_HOOKS_DISABLED === "1",
   reconciling: () => (globalThis as any).process?.env?.KB_RECONCILING === "1",
   runKb,
+  syncTimeoutMs: SYNC_TIMEOUT_MS,
 }
 
 type ActiveFeature = {
@@ -200,12 +221,14 @@ const Kanban = (async (rawContext, rawOptions) => {
           const sessionID = input.sessionID
           if (!sessionID || !(await isTopLevel(sessionID))) return
           // Session start: sync this project's ODD docs once per top-level
-          // session, so the features below reflect the docs on disk. Its
-          // output and failures never reach the prompt.
+          // session, so the features below reflect the docs on disk. It is
+          // bounded by syncTimeoutMs; its output, failures and timeouts never
+          // reach the prompt.
           if (!syncDispatched.has(sessionID)) {
             syncDispatched.add(sessionID)
             try {
-              await dependencies.runKb(["sync", "--project", project], cwd)
+              const timeoutMs = dependencies.syncTimeoutMs
+              await withTimeout(dependencies.runKb(["sync", "--project", project], cwd, timeoutMs), timeoutMs)
             } catch {
               // A failed sync only means slightly stale features.
             }

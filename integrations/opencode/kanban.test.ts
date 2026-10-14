@@ -5,7 +5,7 @@ import { join } from "path"
 
 import Kanban from "./kanban"
 
-type Call = { args: readonly string[]; cwd: string; env?: Record<string, string> }
+type Call = { args: readonly string[]; cwd: string; env?: Record<string, string>; timeoutMs?: number }
 
 function harness(options: {
   project?: string
@@ -15,18 +15,22 @@ function harness(options: {
   reconcileError?: Error
   count?: string
   syncError?: Error
+  syncHangs?: boolean
+  syncTimeoutMs?: number
 } = {}) {
   const calls: Call[] = []
   const dependencies = {
     hooksDisabled: () => options.env?.KB_HOOKS_DISABLED === "1",
     reconciling: () => options.env?.KB_RECONCILING === "1",
-    runKb: async (args: readonly string[], cwd: string) => {
-      const call: Call = { args, cwd }
+    ...(options.syncTimeoutMs === undefined ? {} : { syncTimeoutMs: options.syncTimeoutMs }),
+    runKb: async (args: readonly string[], cwd: string, timeoutMs?: number) => {
+      const call: Call = { args, cwd, timeoutMs }
       calls.push(call)
       if (args[0] === "detect-project") return options.project ?? "kanban-tui"
       if (args[0] === "list") return options.list ?? "Aug 10  Fix adapter"
       if (args[0] === "sync") {
         if (options.syncError) throw options.syncError
+        if (options.syncHangs) return new Promise<string | undefined>(() => {})
         return "new 0, updated 0, done 0, skipped 0"
       }
       if (args[0] === "count") {
@@ -223,6 +227,33 @@ describe("OpenCode kanban adapter", () => {
 
     expect(system).toContain("Fix adapter")
     expect(system).not.toContain("Active features")
+  })
+
+  test("session-start sync is bounded to 10 seconds by default", async () => {
+    const h = harness()
+    const hooks: any = await plugin(h)
+    await created(hooks, "top")
+
+    await transform(hooks)
+
+    const sync = h.calls.find((call) => call.args[0] === "sync")
+    expect(sync?.timeoutMs).toBe(10_000)
+  })
+
+  test("a hanging sync times out and still injects the open tasks", async () => {
+    const h = harness({ syncHangs: true, syncTimeoutMs: 20 })
+    const hooks: any = await plugin(h)
+    await created(hooks, "top")
+
+    const started = Date.now()
+    const system = await Promise.race([
+      transform(hooks),
+      new Promise<string>((resolve) => setTimeout(() => resolve("transform hung"), 1_000)),
+    ])
+
+    expect(system).not.toBe("transform hung")
+    expect(system).toContain("Fix adapter")
+    expect(Date.now() - started).toBeLessThan(1_000)
   })
 
   test("no active features prints no features block", async () => {
