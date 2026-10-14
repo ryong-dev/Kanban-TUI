@@ -266,19 +266,12 @@ func (m *Model) startAdd() (tea.Model, tea.Cmd) {
 		m.input = ""
 		return m, nil
 	}
-	// All tab — need project picker, use first registered if only one
-	if len(m.tabs) == 2 {
-		m.addProject = m.tabs[1]
-		m.screen = ScreenAddTask
-		m.input = ""
-		return m, nil
-	}
 	if len(m.tabs) <= 1 {
 		m.err = errMsg{errNoProjects}
 		return m, nil
 	}
-	// Multiple projects — switch to first project tab then add
-	m.activeTab = 1
+	// All tab: add to the first project, named in the prompt, and stay on
+	// the All tab so esc or a finished add returns to the same view.
 	m.addProject = m.tabs[1]
 	m.screen = ScreenAddTask
 	m.input = ""

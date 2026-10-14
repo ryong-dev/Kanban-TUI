@@ -176,3 +176,32 @@ func TestViewFeatures_footer_shows_someday_count_only_when_nonzero(t *testing.T)
 		t.Errorf("footer missing the someday count:\n%s", plain)
 	}
 }
+
+func TestUpdateFeatures_add_from_All_tab_keeps_the_tab(t *testing.T) {
+	tests := []struct {
+		name   string
+		finish func(m *Model)
+	}{
+		{"esc cancels", func(m *Model) { m.Update(key("esc")) }},
+		{"task added", func(m *Model) { m.Update(taskAddedMsg{}) }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newFeaturesModel(100)
+			m.Update(key("a"))
+			if m.screen != ScreenAddTask {
+				t.Fatalf("a: screen = %v, want ScreenAddTask", m.screen)
+			}
+			if m.activeTab != 0 {
+				t.Errorf("a switched the tab to %d, want the All tab kept", m.activeTab)
+			}
+			if m.addProject != "infra" {
+				t.Errorf("addProject = %q, want the first project", m.addProject)
+			}
+			tt.finish(m)
+			if m.screen != ScreenFeatures || m.activeTab != 0 {
+				t.Errorf("after %s: screen %v tab %d, want features on the All tab", tt.name, m.screen, m.activeTab)
+			}
+		})
+	}
+}
