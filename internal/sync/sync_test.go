@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Ryong256/kanban/internal/db"
@@ -417,5 +418,47 @@ func TestRunWithProjectSyncsOnlyThatProjectsSources(t *testing.T) {
 		if task.Project != "proj" {
 			t.Errorf("synced a task of project %q: %+v", task.Project, task)
 		}
+	}
+}
+
+func TestRunAdoptsTaskSyncedUnderPositionalID(t *testing.T) {
+	root := t.TempDir()
+	writeDoc(t, root, "legacy.md", "# Legacy\n\nFeature id: legacy\n\n## Tasks\n\n- [ ] Write the parser\n")
+	d := newSyncDB(t, root)
+	// A task an older kb synced when ID-less tasks were keyed by position.
+	id, err := event.Add(d, event.Insert{
+		Type: event.TaskNew, Project: "proj", Scope: "legacy", Title: "Write the parser",
+		Source: EventSource, MetaJSON: `{"odd_key":"legacy/#1"}`, Status: event.StatusBacklog,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := Run(d, Options{})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.New != 0 {
+		t.Fatalf("New = %d, want 0: the positional task must be adopted", res.New)
+	}
+	var tasks int
+	var key string
+	if err := d.QueryRow(`SELECT COUNT(*) FROM events WHERE type = 'task.new'`).Scan(&tasks); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.QueryRow(`SELECT json_extract(meta_json, '$.odd_key') FROM events
+		WHERE ref_id = ? AND type = 'task.update' ORDER BY id DESC LIMIT 1`, id).Scan(&key); err != nil {
+		t.Fatalf("adopted task has no update carrying its new key: %v", err)
+	}
+	if tasks != 1 || key == "legacy/#1" || !strings.HasPrefix(key, "legacy/#") {
+		t.Fatalf("tasks = %d, key = %q; want 1 task re-keyed to the title hash", tasks, key)
+	}
+
+	before := countEvents(t, d)
+	if _, err := Run(d, Options{}); err != nil {
+		t.Fatalf("second Run: %v", err)
+	}
+	if after := countEvents(t, d); after != before {
+		t.Fatalf("second sync appended %d events, want 0", after-before)
 	}
 }

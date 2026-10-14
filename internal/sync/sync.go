@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -236,8 +237,8 @@ type synced struct {
 	evidence, flag        string
 }
 
-// loadSynced reads every task sync created, keyed by project and odd_key.
-// Evidence and flag come from the newest task.update carrying metadata, the
+// loadSynced reads every task sync created, keyed by project and odd_key:
+// the newest one a task.update recorded, else the task.new one. Evidence and flag come from the newest task.update carrying metadata, the
 // same row the board reads its flag from.
 func loadSynced(tx *sql.Tx) (map[string]synced, error) {
 	rows, err := tx.Query(`
@@ -246,6 +247,10 @@ func loadSynced(tx *sql.Tx) (map[string]synced, error) {
 		       COALESCE((SELECT u.meta_json FROM events u
 		                 WHERE u.ref_id = t.id AND u.type = 'task.update'
 		                   AND u.meta_json IS NOT NULL AND u.meta_json != ''
+		                 ORDER BY u.ts DESC, u.id DESC LIMIT 1), ''),
+		       COALESCE((SELECT json_extract(u.meta_json, '$.odd_key') FROM events u
+		                 WHERE u.ref_id = t.id AND u.type = 'task.update' AND json_valid(u.meta_json)
+		                   AND json_extract(u.meta_json, '$.odd_key') IS NOT NULL
 		                 ORDER BY u.ts DESC, u.id DESC LIMIT 1), '')
 		FROM   v_task_latest t
 		JOIN   events base ON base.id = t.id
@@ -257,8 +262,8 @@ func loadSynced(tx *sql.Tx) (map[string]synced, error) {
 	out := map[string]synced{}
 	for rows.Next() {
 		var s synced
-		var baseMeta, updMeta string
-		if err := rows.Scan(&s.id, &s.project, &s.scope, &s.title, &s.status, &baseMeta, &updMeta); err != nil {
+		var baseMeta, updMeta, updKey string
+		if err := rows.Scan(&s.id, &s.project, &s.scope, &s.title, &s.status, &baseMeta, &updMeta, &updKey); err != nil {
 			return nil, err
 		}
 		var bm struct {
@@ -266,6 +271,9 @@ func loadSynced(tx *sql.Tx) (map[string]synced, error) {
 		}
 		if json.Unmarshal([]byte(baseMeta), &bm) != nil || bm.OddKey == "" {
 			continue
+		}
+		if updKey != "" {
+			bm.OddKey = updKey
 		}
 		var um struct {
 			Value string `json:"value"`
@@ -327,6 +335,18 @@ func syncFeature(tx *sql.Tx, project string, feat odd.Feature, current map[strin
 		seen[key] = true
 		w := want(feat, t)
 		cur, exists := current[key]
+		if !exists && strings.HasPrefix(t.ID, "#") {
+			if legacy, ok := positional(project, feat.ID, w.title, current, seen); ok {
+				// Re-key a task synced before fallback IDs came from titles,
+				// keeping its state; the switch below applies any change.
+				cur, exists = current[legacy], true
+				seen[legacy] = true
+				if _, err := update(tx, project, feat, oddKey, cur.id, desired{cur.title, cur.status, cur.evidence, cur.flag}); err != nil {
+					return err
+				}
+				res.Updated++
+			}
+		}
 		switch {
 		case !exists:
 			if err := create(tx, project, feat, oddKey, w); err != nil {
@@ -363,6 +383,25 @@ func syncFeature(tx *sql.Tx, project string, feat odd.Feature, current map[strin
 		}
 	}
 	return nil
+}
+
+var positionalID = regexp.MustCompile(`^#[0-9]+$`)
+
+// positional returns the key of the one unclaimed task of the feature synced
+// under a positional fallback ID ("#1", "#2", ...) whose title is title.
+func positional(project, featureID, title string, current map[string]synced, seen map[string]bool) (string, bool) {
+	prefix := project + "\x00" + featureID + "/"
+	match := ""
+	for key, s := range current {
+		if seen[key] || s.title != title || !strings.HasPrefix(key, prefix) || !positionalID.MatchString(key[len(prefix):]) {
+			continue
+		}
+		if match != "" {
+			return "", false
+		}
+		match = key
+	}
+	return match, match != ""
 }
 
 func create(tx *sql.Tx, project string, feat odd.Feature, oddKey string, w desired) error {
