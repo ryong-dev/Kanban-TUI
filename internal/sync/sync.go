@@ -50,7 +50,8 @@ type FeatureResult struct {
 // became done (a task created already done counts in both), Updated title or
 // status changes of tasks that stay open or stay done, and Skipped tasks sync
 // deliberately left alone: tasks gone from their doc and tasks unchecked
-// after they were done.
+// after they were done. Errors lists every source root and doc that could not
+// be read; SourceErrors counts the source roots among them.
 type Result struct {
 	DryRun   bool            `json:"dry_run"`
 	Features []FeatureResult `json:"features"`
@@ -59,6 +60,8 @@ type Result struct {
 	Done     int             `json:"done"`
 	Skipped  int             `json:"skipped"`
 	Errors   []string        `json:"errors"`
+
+	SourceErrors int `json:"source_errors"`
 }
 
 // skipDirs are never descended into; hidden directories are skipped too.
@@ -166,6 +169,7 @@ func collect(sources []Source, res *Result) []projectFeature {
 		paths, err := Discover(src.Path)
 		if err != nil {
 			res.Errors = append(res.Errors, fmt.Sprintf("source %s: %v", src.Path, err))
+			res.SourceErrors++
 			continue
 		}
 		for _, path := range paths {

@@ -151,6 +151,10 @@ observed change, so running it twice appends nothing; it never writes to the
 docs, and it never deletes or reopens a task that left its doc or was
 unchecked after done (those count as `skipped`).
 
+A doc that cannot be read is reported as a warning and counted under `errors`
+in the summary. A registered source that is missing or unreadable is also
+counted, and makes `kb sync` exit non-zero once the other sources are synced.
+
 `kb done <id> --evidence 8070b2f,c1c589f` closes a task that declared the
 `commit` evidence type.
 

@@ -121,3 +121,71 @@ func TestSyncCmd_project_flag_limits_the_run(t *testing.T) {
 		t.Errorf("sync --project alpha output:\n%s", got)
 	}
 }
+
+func TestSyncCmd_fails_when_a_source_cannot_be_read(t *testing.T) {
+	d := db.OpenTest(t)
+	good, gone := t.TempDir(), t.TempDir()
+	if err := project.Add(d, "good", good); err != nil {
+		t.Fatal(err)
+	}
+	if err := project.Add(d, "gone", gone); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(good, "odd", "tasks")
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "f.md"), []byte("# F\n\n## Tasks\n\n- [ ] T1 one\n"), 0o644)
+
+	var out strings.Builder
+	root := cli.NewTestRootWithOutput(d, &out, &out)
+	for _, src := range []struct{ path, project string }{{good, "good"}, {gone, "gone"}} {
+		if err := runKB(t, root, "source", "add", src.path, "--project", src.project); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.RemoveAll(gone); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	err := runKB(t, root, "sync")
+	if err == nil {
+		t.Fatalf("sync with a missing source succeeded:\n%s", out.String())
+	}
+	got := out.String()
+	for _, want := range []string{"good f 0/1", "new 1", "errors 1"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("sync output missing %q:\n%s", want, got)
+		}
+	}
+}
+
+func TestSyncCmd_counts_unreadable_docs_as_warnings(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads files regardless of permissions")
+	}
+	d := db.OpenTest(t)
+	repo := t.TempDir()
+	if err := project.Add(d, "repo", repo); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(repo, "odd", "tasks")
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "ok.md"), []byte("# F\n\n## Tasks\n\n- [ ] T1 one\n"), 0o644)
+	locked := filepath.Join(dir, "locked.md")
+	_ = os.WriteFile(locked, []byte("# L\n\n## Tasks\n\n- [ ] T1 one\n"), 0o000)
+
+	var out strings.Builder
+	root := cli.NewTestRootWithOutput(d, &out, &out)
+	if err := runKB(t, root, "source", "add", repo); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := runKB(t, root, "sync"); err != nil {
+		t.Fatalf("an unreadable doc must stay a warning, got %v:\n%s", err, out.String())
+	}
+	got := out.String()
+	for _, want := range []string{"warning: " + locked, "errors 1"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("sync output missing %q:\n%s", want, got)
+		}
+	}
+}

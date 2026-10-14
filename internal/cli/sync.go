@@ -27,6 +27,9 @@ title or status changed, so re-running sync over unchanged docs appends
 nothing. Tasks removed from a doc, or unchecked after done, are left as they
 are and counted as skipped.
 
+An unreadable doc is a warning; a registered source that is missing or
+unreadable makes sync exit non-zero after syncing the other sources.
+
 --project limits the run to the sources registered for one project, which is
 what the session-start hooks use to stay fast.`,
 		Args: cobra.NoArgs,
@@ -46,7 +49,7 @@ what the session-start hooks use to stay fast.`,
 					return err
 				}
 				outln(cmd, string(b))
-				return nil
+				return sourceErr(res)
 			}
 			for _, f := range res.Features {
 				outf(cmd, "%s %s %d/%d\n", f.Project, f.ID, f.Done, f.Total)
@@ -58,12 +61,21 @@ what the session-start hooks use to stay fast.`,
 			if res.DryRun {
 				prefix = "dry run: "
 			}
-			outf(cmd, "%snew %d, updated %d, done %d, skipped %d\n", prefix, res.New, res.Updated, res.Done, res.Skipped)
-			return nil
+			outf(cmd, "%snew %d, updated %d, done %d, skipped %d, errors %d\n",
+				prefix, res.New, res.Updated, res.Done, res.Skipped, len(res.Errors))
+			return sourceErr(res)
 		},
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report what would change without appending events")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "JSON output")
 	cmd.Flags().StringVarP(&project, "project", "p", "", "only sync this project's sources")
 	return cmd
+}
+
+// sourceErr fails the run when a registered source root could not be read.
+func sourceErr(res kbsync.Result) error {
+	if res.SourceErrors == 0 {
+		return nil
+	}
+	return fmt.Errorf("%d registered source(s) could not be read", res.SourceErrors)
 }
