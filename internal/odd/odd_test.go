@@ -38,7 +38,7 @@ func TestParseFixtures(t *testing.T) {
 				Path:  "testdata/flat.md",
 				Tasks: []Task{
 					{ID: "C1", Title: "Mount the valve box; record the wiring in `docs/valves.md`. Verify the box at `abc1234`.", Done: true, Commits: []string{"abc1234"}},
-					{ID: "C2", Title: "Swap the controller: the old unit moves to the shed.", Done: true, Commits: []string{"bcd2345", "abc1234", "ccccccc"}},
+					{ID: "C2", Title: "Swap the controller: the old unit moves to the shed. Continuation keeps evidence `bcd2345` and repeats `abc1234`.", Done: true, Commits: []string{"bcd2345", "abc1234", "ccccccc"}},
 					{ID: "P2.1", Title: "Calibrate the flow sensor"},
 					{ID: "#4", Title: "Label every zone by hand"},
 					{ID: "C4", Title: "Remove the manual tap.", Done: true, Commits: []string{"d594c4c"}},
@@ -68,8 +68,8 @@ func TestParseFixtures(t *testing.T) {
 				Title: "pastry-catalog",
 				Path:  "testdata/slices.md",
 				Tasks: []Task{
-					{ID: "T1", Title: "RED for the search. Write tests for `find_pastry`", Done: true},
-					{ID: "T2", Title: "GREEN: implement `find_pastry` on `Catalog`, with", Done: true, Commits: []string{"67f4ccf"}},
+					{ID: "T1", Title: "RED for the search. Write tests for `find_pastry` covering empty input.", Done: true},
+					{ID: "T2", Title: "GREEN: implement `find_pastry` on `Catalog`, with the fallback.", Done: true, Commits: []string{"67f4ccf"}},
 					{ID: "T3", Title: "Prompt wording."},
 					{ID: "S2-T1", Title: "RED: tests for `loadIndex`.", Done: true, Commits: []string{"4a4a37d"}},
 					{ID: "S2-T2", Title: "GREEN: implement `index.ts`."},
@@ -84,8 +84,8 @@ func TestParseFixtures(t *testing.T) {
 				Title: "kite-shop",
 				Path:  "testdata/multiline.md",
 				Tasks: []Task{
-					{ID: "T1", Title: "Kite parser (`internal/kite`): frames and tails. Route: delegated", Done: true},
-					{ID: "T2", Title: "Kite sync: idempotent writes. Route: delegated"},
+					{ID: "T1", Title: "Kite parser (`internal/kite`): frames and tails.", Done: true},
+					{ID: "T2", Title: "Kite sync: idempotent writes."},
 					{ID: "T3", Title: "Kite board."},
 				},
 			},
@@ -211,5 +211,83 @@ func TestProgressEntriesAttachSHAsOnlyToASingleTask(t *testing.T) {
 		if !reflect.DeepEqual(task.Commits, want[task.ID]) {
 			t.Errorf("%s commits = %v, want %v", task.ID, task.Commits, want[task.ID])
 		}
+	}
+}
+
+func TestFlatTaskTitlesEndAtMetadataLabels(t *testing.T) {
+	tests := []struct {
+		name        string
+		items       string
+		wantID      string
+		wantTitle   string
+		wantCommits []string
+	}{
+		{
+			name: "label on a continuation line ends the title",
+			items: "- [ ] T5 First full run and recorded baseline.\n" +
+				"      Route: inline, after the user approves the spend.\n",
+			wantID:    "T5",
+			wantTitle: "First full run and recorded baseline.",
+		},
+		{
+			name: "label mid-line after prose continuation ends the title",
+			items: "- [x] T1 ODD doc parser (commit `8070b2f`) (`internal/odd`): formats A and B, task IDs, checked\n" +
+				"      state, commit SHAs. Route: delegated writer. Check: `go test ./internal/odd/...`\n" +
+				"      with fixtures from both formats (RED first, `1234abc`).\n",
+			wantID:      "T1",
+			wantTitle:   "ODD doc parser (commit `8070b2f`) (`internal/odd`): formats A and B, task IDs, checked state, commit SHAs.",
+			wantCommits: []string{"8070b2f", "1234abc"},
+		},
+		{
+			name:        "label on the first line ends the title",
+			items:       "- [ ] T2 Sync. Check: twice. Evidence: `abcdef1`\n      more prose.\n",
+			wantID:      "T2",
+			wantTitle:   "Sync.",
+			wantCommits: []string{"abcdef1"},
+		},
+		{
+			name:      "RDD label ends the title",
+			items:     "- [ ] T3 Board polish\n      RDD: passive.\n",
+			wantID:    "T3",
+			wantTitle: "Board polish",
+		},
+		{
+			name:      "prose continuation without a label is joined",
+			items:     "- [ ] T4 Hooks show active features\n      on session start.\n",
+			wantID:    "T4",
+			wantTitle: "Hooks show active features on session start.",
+		},
+		{
+			name:      "label word inside prose is not a label",
+			items:     "- [ ] T6 Reroute: the Checkout flow\n",
+			wantID:    "T6",
+			wantTitle: "Reroute: the Checkout flow",
+		},
+		{
+			name:        "nested bullets are not joined",
+			items:       "- [ ] T7 Parent item\n  - Evidence: `ccccccc`\n  - [ ] sub-step\n",
+			wantID:      "T7",
+			wantTitle:   "Parent item",
+			wantCommits: []string{"ccccccc"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			feat, err := Parse(strings.NewReader("# F\n\n## Tasks\n\n"+tt.items), "f.md")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(feat.Tasks) != 1 {
+				t.Fatalf("got %d tasks, want 1: %#v", len(feat.Tasks), feat.Tasks)
+			}
+			got := feat.Tasks[0]
+			t.Logf("parsed %s title: %q", got.ID, got.Title)
+			if got.ID != tt.wantID || got.Title != tt.wantTitle {
+				t.Errorf("task = (%q, %q), want (%q, %q)", got.ID, got.Title, tt.wantID, tt.wantTitle)
+			}
+			if !reflect.DeepEqual(got.Commits, tt.wantCommits) {
+				t.Errorf("commits = %v, want %v", got.Commits, tt.wantCommits)
+			}
+		})
 	}
 }

@@ -4,7 +4,9 @@
 // Two layouts are understood, and may be mixed within one document:
 //
 //   - flat: checkbox items directly under a "Tasks" heading, one task per
-//     item ("- [x] C1 text"), with indented continuation lines;
+//     item ("- [x] C1 text"), with indented continuation lines whose prose
+//     joins the title until a metadata label (Route:, Check:, Evidence:,
+//     RDD:) or a nested bullet;
 //   - sectioned: one sub-heading per task under a "Tasks" heading
 //     ("### T1 · title — branch ..."), whose checkbox sub-items must all be
 //     checked for the task to be done.
@@ -72,6 +74,9 @@ var (
 	taskIDRe = regexp.MustCompile(`^([A-Z]+[0-9]+[a-z]?(?:[.\-][A-Z]*[0-9]+[a-z]?)*)(?:$|[^A-Za-z0-9.\-])`)
 	// idSepRe strips separators between an ID and its title.
 	idSepRe = regexp.MustCompile(`^[\s·—–:\-.]+`)
+	// labelRe finds a metadata label (Route:, Check:, Evidence:, RDD:) that
+	// starts a word; a flat task's title ends where the first one begins.
+	labelRe = regexp.MustCompile(`(?:^|\s)(?:Route|Check|Evidence|RDD):`)
 )
 
 // Parse reads one feature document. path names the document on disk and
@@ -115,6 +120,7 @@ type draft struct {
 	Task
 	group          bool // sectioned task built from a sub-heading
 	items, checked int
+	titleDone      bool // flat task whose title reached a metadata label
 }
 
 type parser struct {
@@ -204,7 +210,8 @@ func (p *parser) taskLine(line string) {
 	}
 	if m := checkboxRe.FindStringSubmatch(line); m != nil && len(m[1]) < 2 {
 		id, title := splitID(strings.ReplaceAll(m[3], "**", ""))
-		p.item = &draft{Task: Task{ID: id, Title: title, Done: m[2] != " "}}
+		p.item = &draft{Task: Task{ID: id, Done: m[2] != " "}}
+		p.item.addTitle(title)
 		addCommits(&p.item.Task, m[3])
 		p.tasks = append(p.tasks, p.item)
 		return
@@ -217,7 +224,27 @@ func (p *parser) taskLine(line string) {
 		p.item = nil // an unindented line ends the item
 		return
 	}
+	if !bulletRe.MatchString(line) {
+		p.item.addTitle(strings.ReplaceAll(line, "**", ""))
+	} else {
+		p.item.titleDone = true // nested bullets are details, not title prose
+	}
 	addCommits(&p.item.Task, line)
+}
+
+// addTitle joins one line of prose to a flat task's title, stopping for good
+// at the first metadata label.
+func (d *draft) addTitle(text string) {
+	if d.titleDone {
+		return
+	}
+	if loc := labelRe.FindStringIndex(text); loc != nil {
+		text = text[:loc[0]]
+		d.titleDone = true
+	}
+	if text = strings.TrimSpace(text); text != "" {
+		d.Title = strings.TrimSpace(d.Title + " " + text)
+	}
 }
 
 // progressLine groups progress lines into entries: a bullet starts one,
