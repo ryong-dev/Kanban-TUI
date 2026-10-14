@@ -41,7 +41,9 @@ type OpenTask struct {
 }
 
 // FlagCompletionUnverified marks a task whose completion was claimed but whose
-// evidence did not validate. The task stays open in its own column.
+// evidence did not validate. A manual kb done keeps such a task open in its own
+// column; kb sync closes an ODD task checked in its doc without any commit and
+// sets this flag on it, because the doc, not kb, decides it is done.
 const FlagCompletionUnverified = "completion-unverified"
 
 // flagMetaSelect resolves the newest task.update carrying metadata. Reading the

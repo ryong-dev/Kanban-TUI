@@ -109,7 +109,33 @@ kb event --type=... ...     generic event (used by hooks)
 kb count                    print open count (waybar)
 kb scope <name>             timeline for a scope
 kb project add|list|rm      manage project registry (rm --purge deletes its events)
+kb source add|list|rm       manage the directories kb sync scans
+kb sync [--dry-run] [--json] ingest ODD feature docs from registered sources
 ```
+
+## ODD feature docs
+
+`kb sync` reads Organic Driven Development feature docs (`odd/tasks/*.md`)
+instead of waiting for tasks to be filed by hand. Register a scan root once,
+for a project that is already in the registry:
+
+```
+kb source add ~/Projects/Work/infra --project infra   # --project defaults to the project containing the path
+kb sync
+```
+
+Every doc under a source (skipping `.git`, `node_modules`, `vendor`, hidden
+directories and symlinks) becomes a feature: its tasks land as kb tasks with
+source `odd` and the feature ID as scope. A checked task is done, with the
+commit SHAs the doc records as `commit` evidence; a checked task with no commit
+is closed but flagged `completion-unverified`. The first open task of a started
+feature is in progress and the rest are backlog. Sync appends events only on an
+observed change, so running it twice appends nothing; it never writes to the
+docs, and it never deletes or reopens a task that left its doc or was
+unchecked after done (those count as `skipped`).
+
+`kb done <id> --evidence 8070b2f,c1c589f` closes a task that declared the
+`commit` evidence type.
 
 ## TUI
 

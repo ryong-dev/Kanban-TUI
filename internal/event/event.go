@@ -79,7 +79,18 @@ type Insert struct {
 	Status    string
 }
 
+// Execer is satisfied by *sql.DB and *sql.Tx, so callers can append several
+// events inside one transaction.
+type Execer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+}
+
 func Add(d *sql.DB, in Insert) (int64, error) {
+	return AddTx(d, in)
+}
+
+// AddTx appends one event through x, which may be a transaction.
+func AddTx(x Execer, in Insert) (int64, error) {
 	if !ValidType(string(in.Type)) {
 		return 0, fmt.Errorf("invalid event type: %q", in.Type)
 	}
@@ -96,7 +107,7 @@ func Add(d *sql.DB, in Insert) (int64, error) {
 	if in.Status == "" && in.Type == TaskNew {
 		in.Status = StatusBacklog
 	}
-	res, err := d.Exec(`
+	res, err := x.Exec(`
         INSERT INTO events (ts, type, project, scope, title, body, ref_id, session_id, source, meta_json, status)
         VALUES (?,  ?,    ?,       ?,     ?,     ?,    ?,      ?,          ?,      ?,     ?)
     `,
