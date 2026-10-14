@@ -517,14 +517,31 @@ type NoteEntry struct {
 	Body    sql.NullString
 }
 
-// ListNotes returns the most recent notes, newest first.
+// EngramNotePrefix starts the title of every note the agent hooks mirror from
+// an engram memory save.
+const EngramNotePrefix = "[engram]"
+
+// ListNotes returns the most recent notes, newest first, engram mirrors
+// included.
 func ListNotes(d *sql.DB, project string, limit int) ([]NoteEntry, error) {
+	return ListNotesFiltered(d, project, limit, true)
+}
+
+// ListNotesFiltered is ListNotes that leaves out the engram mirrors (titles
+// starting with EngramNotePrefix) unless includeEngram is set.
+func ListNotesFiltered(d *sql.DB, project string, limit int, includeEngram bool) ([]NoteEntry, error) {
 	q := `
         SELECT id, ts, project, scope, title, body
         FROM   events
         WHERE  type = 'note'
     `
 	args := []any{}
+	if !includeEngram {
+		// substr, not LIKE: '[' is literal either way, but LIKE would also
+		// fold case and treat a '_' in a future prefix as a wildcard.
+		q += " AND substr(title, 1, ?) != ? "
+		args = append(args, len(EngramNotePrefix), EngramNotePrefix)
+	}
 	if project != "" {
 		q += " AND project = ? "
 		args = append(args, project)
