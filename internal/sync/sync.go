@@ -30,6 +30,9 @@ const EventSource = "odd"
 type Options struct {
 	// DryRun computes the same result without appending any event.
 	DryRun bool
+	// Project limits the run to the sources registered for this project; ""
+	// syncs every source.
+	Project string
 }
 
 // FeatureResult is the state of one synced feature.
@@ -100,12 +103,22 @@ func Discover(root string) ([]string, error) {
 	return out, err
 }
 
-// Run syncs every registered source into the event log.
+// Run syncs every registered source (or only opts.Project's) into the event
+// log.
 func Run(d *sql.DB, opts Options) (Result, error) {
 	res := Result{DryRun: opts.DryRun, Features: []FeatureResult{}, Errors: []string{}}
 	sources, err := ListSources(d)
 	if err != nil {
 		return res, err
+	}
+	if opts.Project != "" {
+		kept := sources[:0]
+		for _, s := range sources {
+			if s.Project == opts.Project {
+				kept = append(kept, s)
+			}
+		}
+		sources = kept
 	}
 	features := collect(sources, &res)
 

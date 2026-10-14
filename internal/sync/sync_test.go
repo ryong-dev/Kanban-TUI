@@ -373,3 +373,26 @@ func TestSourcesRegistry(t *testing.T) {
 		t.Error("removing a missing source succeeded")
 	}
 }
+
+func TestRunWithProjectSyncsOnlyThatProjectsSources(t *testing.T) {
+	mine, theirs := t.TempDir(), t.TempDir()
+	writeDoc(t, mine, "feature-board.md", featureDoc)
+	writeDoc(t, theirs, "feature-board.md", featureDoc)
+	d := newSyncDB(t, mine)
+	if err := AddSource(d, theirs, "other"); err != nil {
+		t.Fatalf("AddSource: %v", err)
+	}
+
+	res, err := Run(d, Options{Project: "proj"})
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if len(res.Features) != 1 || res.Features[0].Project != "proj" {
+		t.Errorf("features = %+v, want only proj's", res.Features)
+	}
+	for _, task := range syncedTasks(t, d) {
+		if task.Project != "proj" {
+			t.Errorf("synced a task of project %q: %+v", task.Project, task)
+		}
+	}
+}

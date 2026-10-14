@@ -9,7 +9,10 @@ import (
 )
 
 func newSyncCmd() *cobra.Command {
-	var dryRun, jsonOut bool
+	var (
+		dryRun, jsonOut bool
+		project         string
+	)
 	cmd := &cobra.Command{
 		Use:   "sync",
 		Short: "Ingest ODD feature docs from registered sources",
@@ -22,7 +25,10 @@ completion-unverified), the first open task of a started feature is
 in_progress and the rest are backlog. Events are appended only when a task's
 title or status changed, so re-running sync over unchanged docs appends
 nothing. Tasks removed from a doc, or unchecked after done, are left as they
-are and counted as skipped.`,
+are and counted as skipped.
+
+--project limits the run to the sources registered for one project, which is
+what the session-start hooks use to stay fast.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			d, closeDB, err := openDB()
@@ -30,7 +36,7 @@ are and counted as skipped.`,
 				return err
 			}
 			defer closeDB()
-			res, err := kbsync.Run(d, kbsync.Options{DryRun: dryRun})
+			res, err := kbsync.Run(d, kbsync.Options{DryRun: dryRun, Project: project})
 			if err != nil {
 				return err
 			}
@@ -58,5 +64,6 @@ are and counted as skipped.`,
 	}
 	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "report what would change without appending events")
 	cmd.Flags().BoolVar(&jsonOut, "json", false, "JSON output")
+	cmd.Flags().StringVarP(&project, "project", "p", "", "only sync this project's sources")
 	return cmd
 }

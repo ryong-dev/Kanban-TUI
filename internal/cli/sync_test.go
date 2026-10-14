@@ -89,3 +89,35 @@ func TestSyncCmd_dry_run_appends_nothing(t *testing.T) {
 		t.Errorf("dry run output does not say so:\n%s", out.String())
 	}
 }
+
+func TestSyncCmd_project_flag_limits_the_run(t *testing.T) {
+	d := db.OpenTest(t)
+	doc := "# F\n\nFeature id: feat-%s\n\n## Tasks\n\n- [ ] T1 one\n"
+	var out strings.Builder
+	root := cli.NewTestRootWithOutput(d, &out, &out)
+	for _, name := range []string{"alpha", "beta"} {
+		repo := t.TempDir()
+		if err := project.Add(d, name, repo); err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(repo, "odd", "tasks")
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		body := strings.Replace(doc, "%s", name, 1)
+		if err := os.WriteFile(filepath.Join(dir, name+".md"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := runKB(t, root, "source", "add", repo, "--project", name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out.Reset()
+	if err := runKB(t, root, "sync", "--project", "alpha"); err != nil {
+		t.Fatalf("sync --project: %v", err)
+	}
+	got := out.String()
+	if !strings.Contains(got, "alpha feat-alpha 0/1") || strings.Contains(got, "beta") {
+		t.Errorf("sync --project alpha output:\n%s", got)
+	}
+}

@@ -59,9 +59,13 @@ Engram plugin.
 
 ### Claude Code
 
-Existing Claude Code hooks remain compatible. `PostToolUse` mirrors supported
-Engram `mem_save` calls into `kb`, while `Stop` asks the agent to audit tasks and
-scope before ending. Claude Code owns that hook lifecycle and configuration;
+Existing Claude Code hooks remain compatible. `SessionStart` runs
+`kb sync --project <name>` for the session's project (silent, best-effort) and
+briefs the agent with its active ODD features, then its open tasks and the
+task-versus-note rules; it tells the agent that ODD tasks are tracked
+automatically and must not be duplicated as kb tasks. `PostToolUse` mirrors
+supported Engram `mem_save` calls into `kb`, while `Stop` asks the agent to
+audit tasks and scope before ending. Claude Code owns that hook lifecycle and configuration;
 the OpenCode installer below does not touch it.
 
 ### OpenCode
@@ -118,7 +122,8 @@ kb count                    print open count (--json adds active features, for b
 kb scope <name>             timeline for a scope
 kb project add|list|rm      manage project registry (rm --purge deletes its events)
 kb source add|list|rm       manage the directories kb sync scans
-kb sync [--dry-run] [--json] ingest ODD feature docs from registered sources
+kb sync [--project <name>] [--dry-run] [--json]
+                            ingest ODD feature docs from registered sources
 ```
 
 ## ODD feature docs

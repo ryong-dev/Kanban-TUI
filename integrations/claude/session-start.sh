@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # kanban-session-start.sh — SessionStart hook that briefs Claude with the
-# current project's open tasks and the rules for writing to kb. Read-only and
-# best-effort.
+# current project's active ODD features, its open tasks and the rules for
+# writing to kb. Best-effort: it syncs the project's ODD docs first (the only
+# write, and only into kb), and any failure degrades to a shorter briefing.
 #
 # Disable: export KB_HOOKS_DISABLED=1
 set -euo pipefail
@@ -13,6 +14,28 @@ command -v jq >/dev/null 2>&1 || exit 0
 input=$(cat)
 cwd=$(printf '%s' "$input" | jq -r '.cwd // ""' 2>/dev/null || true)
 [[ -z "$cwd" || ! -d "$cwd" ]] && exit 0
+
+project=$(kb detect-project "$cwd" 2>/dev/null || true)
+
+# Sync this project's ODD feature docs so the briefing reflects them. Only
+# this project's sources are walked, the run is bounded when timeout exists,
+# and its report and any failure stay out of the briefing.
+features_block=""
+if [[ -n "$project" ]]; then
+    bound=()
+    command -v timeout >/dev/null 2>&1 && bound=(timeout 10)
+    (cd "$cwd" && "${bound[@]}" kb sync --project "$project" >/dev/null 2>&1) || true
+
+    features=$(kb count --json --project "$project" 2>/dev/null \
+        | jq -r '.features[]? | "- \(.title) (\(.id)) \(.done)/\(.total)" + (if (.active // "") != "" then " · active: \(.active)" else "" end)' 2>/dev/null || true)
+    if [[ -n "$features" ]]; then
+        features_block="KANBAN — Active features (from ODD feature docs, synced automatically):
+
+$features
+
+"
+    fi
+fi
 
 open=$(cd "$cwd" && kb list 2>/dev/null || true)
 
@@ -28,7 +51,7 @@ $open"
 fi
 
 context=$(cat <<EOF
-$open_block
+$features_block$open_block
 
 KANBAN PROCEDURE (active during this session):
 
@@ -66,6 +89,14 @@ CLOSURE AND EVIDENCE:
   completion-unverified. Do not invent evidence to close a row.
   Tasks filed before closure conditions existed declare none, and close with a
   plain "kb done <id>" and no evidence.
+
+ODD FEATURES ARE TRACKED FOR YOU:
+  Work planned in an ODD feature doc (odd/tasks/<feature>.md) is synced into kb
+  automatically on session start: each doc task becomes a kb task with the
+  feature id as its scope, and checking a box in the doc closes it. Do NOT file
+  kb tasks that duplicate ODD tasks, and do not move or close ODD tasks with kb;
+  update the feature doc instead. Use kb add only for work that no feature doc
+  tracks.
 
 BEFORE creating a task, check the open list above. If what you are about to file
 is already there, move it or close it instead of adding a second row. Duplicates
