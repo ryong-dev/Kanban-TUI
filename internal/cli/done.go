@@ -14,7 +14,16 @@ func newDoneCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "done <task-id>",
 		Short: "Mark a task as done with evidence",
-		Args:  cobra.ExactArgs(1),
+		Long: `Mark a task as done with evidence.
+
+The --evidence value must satisfy the evidence type the task declared:
+  test-output:      passing test runner output, e.g. "ok  ./... 0.4s" or "12 passed"
+  review-approved:  "approved-by: <reviewer>"
+  commit:           one or more git SHAs (7-40 lowercase hex), separated by
+                    commas or spaces, e.g. --evidence 8070b2f,c1c589f
+
+Evidence that does not validate keeps the task open, flagged completion-unverified.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			id, err := strconv.ParseInt(args[0], 10, 64)
 			if err != nil {

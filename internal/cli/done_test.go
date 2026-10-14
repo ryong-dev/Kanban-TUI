@@ -166,3 +166,50 @@ func TestDoneCmd_backlog_moves_first(t *testing.T) {
 		t.Errorf("status = %q, want done", status)
 	}
 }
+
+func TestDoneCmd_commit_evidence(t *testing.T) {
+	tests := []struct {
+		name     string
+		evidence string
+		wantDone bool
+	}{
+		{"one sha closes", "8070b2f", true},
+		{"several shas close", "8070b2f,c1c589f", true},
+		{"prose stays open", "see the PR", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			d := db.OpenTest(t)
+			id, _ := event.Add(d, event.Insert{
+				Type: event.TaskNew, Project: "proj", Title: "x", Source: "test",
+				Status:   event.StatusInProgress,
+				MetaJSON: `{"schema_version":1,"closure_condition":"merged","evidence_type":"commit"}`,
+			})
+			root := cli.NewTestRoot(d)
+			root.SetArgs([]string{"done", fmt.Sprintf("%d", id), "--evidence", tt.evidence})
+			if err := root.Execute(); err != nil {
+				t.Fatalf("done: %v", err)
+			}
+			var status string
+			if err := d.QueryRow(`SELECT status FROM v_task_latest WHERE id = ?`, id).Scan(&status); err != nil {
+				t.Fatal(err)
+			}
+			if got := status == event.StatusDone; got != tt.wantDone {
+				t.Errorf("status = %q, want done=%v", status, tt.wantDone)
+			}
+		})
+	}
+}
+
+func TestDoneCmd_help_documents_commit_evidence(t *testing.T) {
+	d := db.OpenTest(t)
+	var out strings.Builder
+	root := cli.NewTestRootWithOutput(d, &out, &out)
+	root.SetArgs([]string{"done", "--help"})
+	if err := root.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.String(), "commit:") {
+		t.Errorf("done --help does not document commit evidence:\n%s", out.String())
+	}
+}
