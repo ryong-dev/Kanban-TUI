@@ -115,6 +115,7 @@ kb init                     create db at ~/.local/share/kanban/db.sqlite
 kb add <title>              add a task manually
 kb note <title>             record something that happened (never hits the board)
 kb list | kb today          show open tasks
+kb list --json              same tasks as schema-v1 JSON, for tools ({"schema_version":1,"tasks":[...]})
 kb notes                    show recent notes ([engram] mirrors hidden; --engram shows them)
 kb done <id>                mark a task done
 kb rm <id...>               delete a task or note permanently
