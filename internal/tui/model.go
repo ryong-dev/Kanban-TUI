@@ -18,7 +18,18 @@ const (
 	ScreenConfirmDelete
 	ScreenConfirmDeleteProject
 	ScreenHelp
+	// ScreenFeatures is the home screen: one row per ODD feature.
+	ScreenFeatures
 )
+
+// boardScope narrows the 4-column board to what the features screen opened:
+// one feature's tasks, or every task that did not come from an ODD doc.
+type boardScope struct {
+	project string // the feature's project; "" keeps the active tab's
+	feature string // the feature ID (scope); "" with other
+	title   string
+	other   bool
+}
 
 // columns maps to event.AllStatuses() indices.
 var columns = event.AllStatuses() // backlog, in_progress, testing, done
@@ -40,6 +51,14 @@ type Model struct {
 	colIdx       int                         // active column index (0-3)
 	rowIdx       []int                       // cursor row per column
 	scrollIdx    []int                       // first visible row per column
+
+	// Features screen state
+	features   []event.Feature
+	otherOpen  int // open tasks outside every ODD feature
+	someday    int // tasks parked in someday, shown in the footer
+	featIdx    int // cursor; len(features) is the "Other tasks" row
+	featScroll int
+	scope      *boardScope // what the board shows; nil = everything
 
 	// Add task state
 	input      string
@@ -78,7 +97,7 @@ type Model struct {
 func NewModel(db *sql.DB, initialProject string) *Model {
 	m := &Model{
 		db:             db,
-		screen:         ScreenBoard,
+		screen:         ScreenFeatures,
 		board:          make(map[string][]event.OpenTask),
 		rowIdx:         make([]int, len(columns)),
 		scrollIdx:      make([]int, len(columns)),
@@ -90,7 +109,7 @@ func NewModel(db *sql.DB, initialProject string) *Model {
 }
 
 func (m *Model) Init() tea.Cmd {
-	return tea.Batch(m.loadTabs(), m.loadBoard())
+	return tea.Batch(m.loadTabs(), m.loadFeatures())
 }
 
 func (m *Model) activeProject() string {
@@ -139,8 +158,12 @@ func (m *Model) demoteTaskCmd(taskID int64) tea.Cmd {
 
 func (m *Model) loadBoard() tea.Cmd {
 	return func() tea.Msg {
-		proj := m.activeProject()
-		result, err := event.ListByStatus(m.db, proj, doneLimit, doneWindow)
+		proj, filter, limit, windowed := m.boardQuery()
+		window := doneWindow
+		if !windowed {
+			window = 0
+		}
+		result, err := event.ListByStatusFiltered(m.db, proj, filter, limit, window)
 		if err != nil {
 			return errMsg{err}
 		}

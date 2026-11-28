@@ -24,6 +24,12 @@ something already finished — a merged PR, a confirmed root cause, a decision.
 Notes stay out of `kb list`, `kb count`, and the board, so recording history
 never inflates the backlog.
 
+A task nobody will touch soon can be parked with status `someday`. It keeps its
+history but leaves the board, `kb list`, `kb count` and the reconcile stale
+review; `kb someday` lists parked tasks, `kb someday sweep` parks every manual
+task idle past a threshold, and `kb move <id> backlog` brings one back. Tasks
+synced from ODD docs are never swept.
+
 ## Install
 
 ```
@@ -53,9 +59,13 @@ Engram plugin.
 
 ### Claude Code
 
-Existing Claude Code hooks remain compatible. `PostToolUse` mirrors supported
-Engram `mem_save` calls into `kb`, while `Stop` asks the agent to audit tasks and
-scope before ending. Claude Code owns that hook lifecycle and configuration;
+Existing Claude Code hooks remain compatible. `SessionStart` runs
+`kb sync --project <name>` for the session's project (silent, best-effort) and
+briefs the agent with its active ODD features, then its open tasks and the
+task-versus-note rules; it tells the agent that ODD tasks are tracked
+automatically and must not be duplicated as kb tasks. `PostToolUse` mirrors
+supported Engram `mem_save` calls into `kb`, while `Stop` asks the agent to
+audit tasks and scope before ending. Claude Code owns that hook lifecycle and configuration;
 the OpenCode installer below does not touch it.
 
 ### OpenCode
@@ -78,8 +88,13 @@ an already-running process will not see the new file.
 
 OpenCode has a different lifecycle from Claude Code:
 
-- Every top-level system transform receives current project-scoped open tasks
-  and the task-versus-note procedure, including after later turns or compaction.
+- The first top-level system transform of a session runs
+  `kb sync --project <name>` once, quietly and best-effort, bounded to 10
+  seconds like the Claude hook.
+- Every top-level system transform receives the project's active ODD features
+  (from `kb count --json`), its open tasks and the task-versus-note procedure,
+  including after later turns or compaction. The procedure says ODD tasks are
+  tracked automatically and must not be duplicated as kb tasks.
 - The first top-level `session.idle` refreshes tasks and dispatches one synthetic
   audit turn. Child sessions are ignored and a failed dispatch may retry on the
   next idle event.
@@ -100,24 +115,72 @@ kb init                     create db at ~/.local/share/kanban/db.sqlite
 kb add <title>              add a task manually
 kb note <title>             record something that happened (never hits the board)
 kb list | kb today          show open tasks
-kb notes                    show recent notes
+kb list --json              same tasks as schema-v1 JSON, for tools ({"schema_version":1,"tasks":[...]})
+kb notes                    show recent notes ([engram] mirrors hidden; --engram shows them)
 kb done <id>                mark a task done
 kb rm <id...>               delete a task or note permanently
 kb demote <id...>           reclassify a task as a note
-kb move <id> <status>       move task between columns (backlog, in_progress, testing, complete, done)
+kb move <id> <status>       move task between columns (backlog, in_progress, testing, done, someday)
+kb someday                  list tasks parked off the board
+kb someday sweep            park open tasks idle for 30d (--older-than, --dry-run; ODD tasks never move;
+                            needs a project or --all)
 kb event --type=... ...     generic event (used by hooks)
-kb count                    print open count (waybar)
+kb count                    print open count (--json adds active features, for bars)
 kb scope <name>             timeline for a scope
 kb project add|list|rm      manage project registry (rm --purge deletes its events)
+kb source add|list|rm       manage the directories kb sync scans
+kb sync [--project <name>] [--dry-run] [--json]
+                            ingest ODD feature docs from registered sources
 ```
+
+## ODD feature docs
+
+`kb sync` reads Organic Driven Development feature docs (`odd/tasks/*.md`)
+instead of waiting for tasks to be filed by hand. Register a scan root once,
+for a project that is already in the registry:
+
+```
+kb source add ~/Projects/Work/infra --project infra   # --project defaults to the project containing the path
+kb sync
+```
+
+Every doc under a source (skipping `.git`, `node_modules`, `vendor`, hidden
+directories and symlinks below the source; a source that is itself a symlink is
+followed) becomes a feature: its tasks land as kb tasks with source `odd` and
+the feature ID as scope. A checked task is done, with the
+commit SHAs the doc records as `commit` evidence; a checked task with no commit
+is closed but flagged `completion-unverified`. The first open task of a started
+feature is in progress and the rest are backlog. Sync appends events only on an
+observed change, so running it twice appends nothing; it never writes to the
+docs, and it never deletes or reopens a task that left its doc or was
+unchecked after done (those count as `skipped`).
+
+A doc that cannot be read is reported as a warning and counted under `errors`
+in the summary. A registered source that is missing or unreadable is also
+counted, and makes `kb sync` exit non-zero once the other sources are synced.
+
+`kb done <id> --evidence 8070b2f,c1c589f` closes a task that declared the
+`commit` evidence type.
 
 ## TUI
 
-Run `kb view` (alias `kb v`) to open the Bubbletea kanban board. Project tabs at
-the bottom, vim-style navigation (`h/j/k/l`), `1-4` to send the selected task to
-a column, `H/L` to move it one column over. Press `?` for the full keymap, `/` to
-filter, `d` to delete a task, `n` to turn it into a note, `D` to delete the
-active project. Use `-a` to view tasks across all projects, `-p <name>` to scope
+Run `kb view` (alias `kb v`) to open the board. It starts on **features**: one
+row per synced ODD feature with its progress bar and `done/total`, the task in
+progress, and `!n` when n of its done tasks are `completion-unverified`.
+Features with an active task come first, then open ones, then those completed
+in the last 7 days, each most recent first. The selected feature's ID and full
+title sit under the list. A last row, `Other tasks (n)`, holds everything that
+did not come from an ODD doc.
+
+`enter` opens the 4-column board scoped to the selected feature (all of its done
+tasks shown) or to the other tasks; `esc` goes back. `b` opens the unscoped
+board. Project tabs sit at the bottom (`tab`/`shift+tab`), and on the All tab a
+colored bar marks each row's project.
+
+On the board: vim-style navigation (`h/j/k/l`), `1-4` to send the selected task
+to a column, `H/L` to move it one column over, `/` to filter, `d` to delete a
+task, `n` to turn it into a note, `D` to delete the active project. Press `?`
+for the full keymap. Use `-a` to view across all projects, `-p <name>` to scope
 to a specific project.
 
 The focused column takes about half the width so its titles stay readable, and
@@ -125,6 +188,11 @@ the rest render as a preview. `IN PROGRESS` and `TESTING` carry WIP limits and
 turn red when breached; tasks in them show how long they have sat there. `DONE`
 shows the last 7 days — the all-time count lives in the header as `N older`.
 A `~` marks a task whose scope has `scope.shift`/`scope.expand` events.
+
+`kb count --json` keeps waybar's `text`/`alt`/`tooltip`/`class` open-task
+fields and adds `active_features` plus a `features` array (`id`, `title`,
+`project`, `done`, `total`, `active`) for features with a task in progress. The
+Omarchy bar widget in `integrations/omarchy` shows that number.
 
 ## Storage
 

@@ -41,7 +41,9 @@ type OpenTask struct {
 }
 
 // FlagCompletionUnverified marks a task whose completion was claimed but whose
-// evidence did not validate. The task stays open in its own column.
+// evidence did not validate. A manual kb done keeps such a task open in its own
+// column; kb sync closes an ODD task checked in its doc without any commit and
+// sets this flag on it, because the doc, not kb, decides it is done.
 const FlagCompletionUnverified = "completion-unverified"
 
 // flagMetaSelect resolves the newest task.update carrying metadata. Reading the
@@ -171,13 +173,7 @@ func DeleteProjectEvents(d *sql.DB, project string) (int64, error) {
 }
 
 func ListOpen(d *sql.DB, project string, limit int) ([]OpenTask, error) {
-	q := taskSelect + `
-        WHERE  NOT EXISTS (
-                   SELECT 1 FROM events done
-                   WHERE  done.type   = 'task.done'
-                     AND  done.ref_id = t.id
-               )
-    `
+	q := taskSelect + ` WHERE ` + openStatusSQL
 	args := []any{}
 	if project != "" {
 		q += " AND t.project = ? "
@@ -204,12 +200,21 @@ func ListOpen(d *sql.DB, project string, limit int) ([]OpenTask, error) {
 // all-time done column is a log, not a decision surface — 437 rows in a panel
 // that fits 15 helps nobody. DoneTotal still carries the all-time count.
 func ListByStatus(d *sql.DB, project string, doneLimit int, doneWindow time.Duration) (*BoardResult, error) {
-	q := taskSelect + ` WHERE t.status != 'done' `
+	return ListByStatusFiltered(d, project, BoardFilter{}, doneLimit, doneWindow)
+}
+
+// ListByStatusFiltered is ListByStatus over one slice of the board: a single
+// feature, or everything that did not come from an ODD doc.
+func ListByStatusFiltered(d *sql.DB, project string, f BoardFilter, doneLimit int, doneWindow time.Duration) (*BoardResult, error) {
+	q := taskSelect + ` WHERE ` + openStatusSQL
 	args := []any{}
 	if project != "" {
 		q += " AND t.project = ? "
 		args = append(args, project)
 	}
+	fq, fargs := f.clause()
+	q += fq
+	args = append(args, fargs...)
 	q += " ORDER BY last_ts DESC "
 	rows, err := d.Query(q, args...)
 	if err != nil {
@@ -246,7 +251,7 @@ func ListByStatus(d *sql.DB, project string, doneLimit int, doneWindow time.Dura
 		}
 	}
 
-	doneRows, err := listDone(d, project, doneLimit, doneWindow)
+	doneRows, err := listDone(d, project, f, doneLimit, doneWindow)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +286,7 @@ type doneQueryResult struct {
 
 // listDone fetches done tasks finished within window, ordered by most-recent
 // activity and capped at limit. A zero window means all time.
-func listDone(d *sql.DB, proj string, limit int, window time.Duration) (doneQueryResult, error) {
+func listDone(d *sql.DB, proj string, f BoardFilter, limit int, window time.Duration) (doneQueryResult, error) {
 	cutoff := int64(0)
 	if window > 0 {
 		cutoff = time.Now().Add(-window).Unix()
@@ -296,6 +301,9 @@ func listDone(d *sql.DB, proj string, limit int, window time.Duration) (doneQuer
 			q += " AND t.project = ? "
 			args = append(args, proj)
 		}
+		fq, fargs := f.clause()
+		q += fq
+		args = append(args, fargs...)
 		if withCutoff && cutoff > 0 {
 			q += " AND COALESCE(" + lastTS + ", t.created_ts) >= ? "
 			args = append(args, cutoff)
@@ -319,6 +327,9 @@ func listDone(d *sql.DB, proj string, limit int, window time.Duration) (doneQuer
 		listQ += " AND t.project = ? "
 		listArgs = append(listArgs, proj)
 	}
+	fq, fargs := f.clause()
+	listQ += fq
+	listArgs = append(listArgs, fargs...)
 	if cutoff > 0 {
 		listQ += " AND COALESCE(" + lastTS + ", t.created_ts) >= ? "
 		listArgs = append(listArgs, cutoff)
@@ -506,14 +517,31 @@ type NoteEntry struct {
 	Body    sql.NullString
 }
 
-// ListNotes returns the most recent notes, newest first.
+// EngramNotePrefix starts the title of every note the agent hooks mirror from
+// an engram memory save.
+const EngramNotePrefix = "[engram]"
+
+// ListNotes returns the most recent notes, newest first, engram mirrors
+// included.
 func ListNotes(d *sql.DB, project string, limit int) ([]NoteEntry, error) {
+	return ListNotesFiltered(d, project, limit, true)
+}
+
+// ListNotesFiltered is ListNotes that leaves out the engram mirrors (titles
+// starting with EngramNotePrefix) unless includeEngram is set.
+func ListNotesFiltered(d *sql.DB, project string, limit int, includeEngram bool) ([]NoteEntry, error) {
 	q := `
         SELECT id, ts, project, scope, title, body
         FROM   events
         WHERE  type = 'note'
     `
 	args := []any{}
+	if !includeEngram {
+		// substr, not LIKE: '[' is literal either way, but LIKE would also
+		// fold case and treat a '_' in a future prefix as a wildcard.
+		q += " AND substr(title, 1, ?) != ? "
+		args = append(args, len(EngramNotePrefix), EngramNotePrefix)
+	}
 	if project != "" {
 		q += " AND project = ? "
 		args = append(args, project)
@@ -656,7 +684,7 @@ func ListBySession(d *sql.DB, project, sessionID string) ([]ReconcileTask, error
 		JOIN   events base ON base.id = t.id
 		WHERE  t.project = ?
 		  AND  COALESCE(base.session_id, '') = ?
-		  AND  t.status != 'done'
+		  AND `+openStatusSQL+`
 		ORDER BY t.id
 	`, project, sessionID)
 	if err != nil {
@@ -693,7 +721,7 @@ func ListStale(d *sql.DB, project string, now, staleAfter int64, limit int) ([]R
 			FROM   v_task_latest t
 			JOIN   events base ON base.id = t.id
 			WHERE  t.project = ?
-			  AND  t.status != 'done'
+			  AND `+openStatusSQL+`
 		)
 		WHERE  last_ts < ?
 		ORDER BY last_ts ASC, id ASC

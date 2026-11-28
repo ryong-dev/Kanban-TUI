@@ -82,7 +82,7 @@ func newAddCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&scope, "scope", "s", "", "feature/change scope (optional)")
 	cmd.Flags().StringVarP(&body, "body", "b", "", "longer description / reasoning")
 	cmd.Flags().StringVar(&closure, "closure", "", "condition that closes this task")
-	cmd.Flags().StringVar(&evidence, "evidence", "", "evidence type (test-output, review-approved)")
+	cmd.Flags().StringVar(&evidence, "evidence", "", "evidence type (test-output, review-approved, commit)")
 	cmd.Flags().StringVar(&sessionID, "session-id", "", "owning session id")
 	cmd.Flags().BoolVar(&future, "future", false, "place in backlog instead of in_progress")
 	return cmd
@@ -96,7 +96,7 @@ func findDuplicate(d dbQuerier, project, scope, title, closure string) (int64, e
 		SELECT t.id, t.project, COALESCE(t.scope, ''), t.title, COALESCE(base.meta_json, '')
 		FROM   v_task_latest t
 		JOIN   events base ON base.id = t.id
-		WHERE  t.status != 'done' AND t.project = ?
+		WHERE  t.status NOT IN ('done', 'someday') AND t.project = ?
 	`, project)
 	if err != nil {
 		return 0, err

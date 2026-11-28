@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/Ryong256/kanban/internal/db"
 	"github.com/Ryong256/kanban/internal/event"
 	"github.com/spf13/cobra"
 )
@@ -38,11 +37,11 @@ To keep the content but get it off the board, use ` + "`kb demote`" + ` instead.
 			if err != nil {
 				return err
 			}
-			d, err := db.Open()
+			d, closeDB, err := openDB()
 			if err != nil {
 				return err
 			}
-			defer d.Close()
+			defer closeDB()
 			for _, id := range ids {
 				if err := event.DeleteTask(d, id); err != nil {
 					return err
@@ -71,11 +70,11 @@ dropped. Use this for backlog rows that are really log entries — "shipped X",
 			if err != nil {
 				return err
 			}
-			d, err := db.Open()
+			d, closeDB, err := openDB()
 			if err != nil {
 				return err
 			}
-			defer d.Close()
+			defer closeDB()
 			for _, id := range ids {
 				if err := event.ConvertTaskToNote(d, id); err != nil {
 					return err

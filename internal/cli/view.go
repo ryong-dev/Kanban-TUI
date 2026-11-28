@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"github.com/Ryong256/kanban/internal/db"
 	"github.com/Ryong256/kanban/internal/tui"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
@@ -17,11 +16,11 @@ func newViewCmd() *cobra.Command {
 		Aliases: []string{"v", "tui"},
 		Short:   "Interactive kanban board TUI",
 		RunE: func(cmd *cobra.Command, args []string) error {
-			d, err := db.Open()
+			d, closeDB, err := openDB()
 			if err != nil {
 				return err
 			}
-			defer d.Close()
+			defer closeDB()
 
 			p := ""
 			if !all {

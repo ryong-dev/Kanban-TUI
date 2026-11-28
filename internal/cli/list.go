@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ func newListCmd() *cobra.Command {
 		all     bool
 		limit   int
 		search  string
+		jsonOut bool
 	)
 	cmd := &cobra.Command{
 		Use:     "list [id]",
@@ -60,6 +62,9 @@ func newListCmd() *cobra.Command {
 					tasks = tasks[:limit]
 				}
 			}
+			if jsonOut {
+				return emitListJSON(cmd, tasks)
+			}
 			if len(tasks) == 0 {
 				if narrowed {
 					outln(cmd, "no open tasks match")
@@ -101,7 +106,51 @@ func newListCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "list across all projects")
 	cmd.Flags().IntVarP(&limit, "limit", "n", 0, "max rows (0 = no limit)")
 	cmd.Flags().StringVarP(&search, "search", "s", "", "only tasks whose title or body contains this text")
+	cmd.Flags().BoolVar(&jsonOut, "json", false, "output schema-v1 JSON (for tools)")
 	return cmd
+}
+
+// listTask is one task in kb list --json. Timestamps are Unix seconds.
+type listTask struct {
+	ID          int64  `json:"id"`
+	Project     string `json:"project"`
+	Scope       string `json:"scope,omitempty"`
+	Title       string `json:"title"`
+	Body        string `json:"body,omitempty"`
+	Status      string `json:"status"`
+	Flag        string `json:"flag,omitempty"`
+	Created     int64  `json:"created"`
+	Updated     int64  `json:"updated"`
+	StatusSince int64  `json:"status_since"`
+}
+
+// emitListJSON prints the tasks as {"schema_version":1,"tasks":[...]}; an
+// empty result is an empty list, never the human "no open tasks" line.
+func emitListJSON(cmd *cobra.Command, tasks []event.OpenTask) error {
+	out := struct {
+		SchemaVersion int        `json:"schema_version"`
+		Tasks         []listTask `json:"tasks"`
+	}{SchemaVersion: 1, Tasks: make([]listTask, 0, len(tasks))}
+	for _, t := range tasks {
+		out.Tasks = append(out.Tasks, listTask{
+			ID:          t.ID,
+			Project:     t.Project,
+			Scope:       t.Scope.String,
+			Title:       t.Title,
+			Body:        t.Body.String,
+			Status:      t.Status,
+			Flag:        t.Flag,
+			Created:     t.TS,
+			Updated:     t.LastTS,
+			StatusSince: t.StatusSince,
+		})
+	}
+	b, err := json.Marshal(out)
+	if err != nil {
+		return err
+	}
+	outln(cmd, string(b))
+	return nil
 }
 
 // findTasks keeps the tasks matching id (when non-zero) and whose title or

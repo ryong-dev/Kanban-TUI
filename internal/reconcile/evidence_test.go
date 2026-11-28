@@ -62,3 +62,35 @@ func TestValidateEvidence_is_pure(t *testing.T) {
 		t.Fatal("second call failed")
 	}
 }
+
+func TestValidateEvidence_commit(t *testing.T) {
+	tests := []struct {
+		name    string
+		value   string
+		wantErr bool
+	}{
+		{"short sha", "8070b2f", false},
+		{"full sha", "8070b2f1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7", false},
+		{"several shas space separated", "8070b2f c1c589f", false},
+		{"several shas comma separated", "8070b2f,c1c589f", false},
+		{"comma and space separated", "8070b2f, c1c589f", false},
+		{"empty", "", true},
+		{"too short", "abc123", true},
+		{"too long", "8070b2f1c2d3e4f5a6b7c8d9e0f1a2b3c4d5e6f7a", true},
+		{"not hex", "8070b2g", true},
+		{"uppercase is not a git sha", "8070B2F", true},
+		{"one bad among good", "8070b2f nope", true},
+		{"prose", "fixed in 8070b2f", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ValidateEvidence("commit", tt.value)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("ValidateEvidence(commit, %q) error = %v, wantErr %v", tt.value, err, tt.wantErr)
+			}
+		})
+	}
+	if !ValidEvidenceType("commit") {
+		t.Error("ValidEvidenceType(commit) = false, want true")
+	}
+}

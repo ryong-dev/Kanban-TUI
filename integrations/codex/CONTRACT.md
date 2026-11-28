@@ -4,11 +4,35 @@ This document defines the contract a future Codex adapter must implement. No Cod
 
 ## Entry Point
 
-The adapter is invoked by the host when a session ends. It must call the `kb` core binary installed on the user's machine.
+The adapter is invoked by the host when a session ends (reconcile) and when it starts (briefing, below). It must call the `kb` core binary installed on the user's machine.
 
 ```
 kb reconcile --project <PROJECT> --session-id <SESSION_ID> --json
 ```
+
+## Session Start (Briefing)
+
+When a top-level session starts, the adapter briefs the agent. Every step is
+best-effort; a failure shortens the briefing and never blocks the host.
+
+1. Resolve the project with `kb detect-project <project_dir>`. Without a
+   project, stop: never sync, count or list unscoped.
+2. Sync the project's ODD feature docs, once per session, discarding output:
+
+   ```
+   kb sync --project <PROJECT>
+   ```
+
+3. Read active features from `kb count --json --project <PROJECT>`: the
+   `features` array holds `id`, `title`, `project`, `done`, `total` and
+   `active` (the task in progress). An empty array or unreadable JSON means no
+   features block.
+4. List open tasks with `kb list --project <PROJECT>`. Tasks parked in
+   `someday` are not listed.
+5. Inject, in this order: the active features, the open tasks, and the
+   task-versus-note procedure. The procedure must say that ODD tasks are tracked
+   automatically (checking a box in the doc closes the task) and that agents
+   must not file kb tasks duplicating ODD tasks or move them by hand.
 
 ## Environment Markers
 

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Ryong256/kanban/internal/db"
 	"github.com/Ryong256/kanban/internal/event"
 	"github.com/spf13/cobra"
 )
@@ -16,11 +15,11 @@ func newScopeCmd() *cobra.Command {
 		Short: "Show timeline of events for a scope (how it evolved)",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			d, err := db.Open()
+			d, closeDB, err := openDB()
 			if err != nil {
 				return err
 			}
-			defer d.Close()
+			defer closeDB()
 			entries, err := event.ScopeTimeline(d, DetectProjectDB(d, project), args[0])
 			if err != nil {
 				return err

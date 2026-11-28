@@ -5,7 +5,7 @@
   "version": "1.0.0",
   "author": "ryong256",
   "license": "MIT",
-  "description": "Open task indicator for the kb board: an icon in the bar, the count on hover, click to open the board TUI.",
+  "description": "Active feature indicator for the kb board: an icon and the number of features in flight in the bar, the features on hover, click to open the board TUI.",
   "kinds": [
     "bar-widget"
   ],
@@ -14,7 +14,7 @@
   },
   "barWidget": {
     "displayName": "Kanban",
-    "description": "One icon in the bar. Hovering reports open tasks across every registered project, read from `kb count --json --all`; clicking opens the board in a terminal, focusing an existing window when one is already up.",
+    "description": "An icon and the number of ODD features with a task in progress across every registered project, read from `kb count --json --all`. Hovering lists each feature as title, done/total and its active task; clicking opens the board in a terminal, focusing an existing window when one is already up.",
     "category": "Productivity",
     "aliases": [
       "kanban",
@@ -43,7 +43,7 @@
       {
         "key": "hideWhenEmpty",
         "type": "boolean",
-        "label": "Hide the widget when no tasks are open",
+        "label": "Hide the widget when no feature is active",
         "defaultValue": false
       }
     ]

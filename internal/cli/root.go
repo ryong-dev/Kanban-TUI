@@ -30,6 +30,9 @@ func NewRoot() *cobra.Command {
 		newReconcileCmd(),
 		newVersionCmd(),
 		newUpdateCmd(),
+		newSourceCmd(),
+		newSyncCmd(),
+		newSomedayCmd(),
 	)
 	return root
 }

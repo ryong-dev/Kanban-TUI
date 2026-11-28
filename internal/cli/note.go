@@ -5,7 +5,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Ryong256/kanban/internal/db"
 	"github.com/Ryong256/kanban/internal/event"
 	"github.com/spf13/cobra"
 )
@@ -30,11 +29,11 @@ as stale backlog.
 Use ` + "`kb add`" + ` instead when there is future work with a done condition.`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			d, err := db.Open()
+			d, closeDB, err := openDB()
 			if err != nil {
 				return err
 			}
-			defer d.Close()
+			defer closeDB()
 			id, err := event.Add(d, event.Insert{
 				Type:    event.Note,
 				Project: DetectAndRegisterProject(d, project),
@@ -62,26 +61,32 @@ func newNotesCmd() *cobra.Command {
 		project string
 		all     bool
 		limit   int
+		engram  bool
 	)
 	cmd := &cobra.Command{
 		Use:   "notes",
 		Short: "List recent notes (defaults to current project)",
+		Long: `List recent notes, newest first.
+
+Notes titled "[engram] ..." are mirrors of memory saves written by the agent
+hooks. They outnumber hand-written notes, so they are hidden unless --engram
+is given.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			d, err := db.Open()
+			d, closeDB, err := openDB()
 			if err != nil {
 				return err
 			}
-			defer d.Close()
+			defer closeDB()
 			p := ""
 			if !all {
 				p = DetectProjectDB(d, project)
 			}
-			notes, err := event.ListNotes(d, p, limit)
+			notes, err := event.ListNotesFiltered(d, p, limit, engram)
 			if err != nil {
 				return err
 			}
 			if len(notes) == 0 {
-				fmt.Println("no notes")
+				outln(cmd, "no notes")
 				return nil
 			}
 			for _, n := range notes {
@@ -94,7 +99,7 @@ func newNotesCmd() *cobra.Command {
 				if all {
 					proj = " (" + n.Project + ")"
 				}
-				fmt.Printf("#%-4d  %s%s%s  %s\n", n.ID, when, proj, scope, n.Title)
+				outf(cmd, "#%-4d  %s%s%s  %s\n", n.ID, when, proj, scope, n.Title)
 			}
 			return nil
 		},
@@ -102,5 +107,6 @@ func newNotesCmd() *cobra.Command {
 	cmd.Flags().StringVarP(&project, "project", "p", "", "project name (auto-detected)")
 	cmd.Flags().BoolVarP(&all, "all", "a", false, "list across all projects")
 	cmd.Flags().IntVarP(&limit, "limit", "n", 20, "max rows (0 = no limit)")
+	cmd.Flags().BoolVar(&engram, "engram", false, "include [engram] notes mirrored from memory saves")
 	return cmd
 }
